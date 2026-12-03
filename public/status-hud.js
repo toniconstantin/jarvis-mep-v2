@@ -76,10 +76,11 @@ body.wheel-on #storeys{bottom:48px!important}
     document.body.appendChild(el);
   }
   function showPanel(id) {
-    const dock = document.querySelector('#dock [data-p="' + id + '"]');
-    if (document.body.classList.contains("hide-" + id) && dock) dock.click();
+    if (window.__wheel && window.__wheel.show) {
+      window.__wheel.show(id);
+      return;
+    }
     document.body.classList.remove("hide-" + id);
-    if (dock) dock.classList.add("on");
     const p = document.getElementById(id);
     if (!p) return;
     p.classList.remove("w-user-closed", "collapsed");
@@ -142,12 +143,8 @@ body.wheel-on #storeys{bottom:48px!important}
     if (id === "view") { j.setView(j.view === "3d" ? "2d" : "3d"); return; }
     if (id === "sel") { frameSel(); return; }
     if (id === "find") {
-      showPanel("checks");
-      if (window.__rrShowFindings) window.__rrShowFindings();
-      else {
-        const f = document.getElementById("rrfind");
-        if (f && f.scrollIntoView) f.scrollIntoView({ block: "nearest" });
-      }
+      if (window.__kcOpenFindings) window.__kcOpenFindings();
+      else showPanel("checks");
       return;
     }
     if (id === "prev") {
@@ -157,14 +154,16 @@ body.wheel-on #storeys{bottom:48px!important}
     }
   }
   function findings() {
+    if (window.__kcFindingCount) {
+      const f = window.__kcFindingCount();
+      return { bad: f.bad || 0, warn: f.warn || 0, n: f.n != null ? f.n : (f.bad || 0) + (f.warn || 0) };
+    }
     const j = J();
     let bad = 0, warn = 0;
     for (const c of (j && j.checks) || []) {
       if (c.lvl === "bad") bad++;
       else if (c.lvl === "warn") warn++;
     }
-    const extra = window.__rrFindingCount && window.__rrFindingCount();
-    if (extra) { bad += extra.bad || 0; warn += extra.warn || 0; }
     return { bad, warn, n: bad + warn };
   }
   function selCount() {

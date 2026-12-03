@@ -533,6 +533,24 @@
       }
     };
   };
+  window.__kcFindingCount = function () {
+    let bad = 0, warn = 0, groups = 0;
+    try {
+      const list = (J() && J().checks) || [];
+      for (const c of list) {
+        if (!c) continue;
+        if (c.lvl === "bad") bad++;
+        else if (c.lvl === "warn") warn++;
+      }
+    } catch (e) { /* checks */ }
+    try {
+      const names = new Set();
+      for (const h of current().values()) for (const n of h.bad) names.add(n);
+      groups = names.size;
+    } catch (e) { /* rules */ }
+    try { if (window.__kcPendingResize && window.__kcPendingResize().length) warn++; } catch (e) { /* size */ }
+    return { bad, warn, groups, n: bad + warn + groups };
+  };
   window.__rrFindingCount = function () {
     let warn = 0, bad = 0;
     try { warn += current().size; } catch (e) { /* rules */ }
@@ -654,6 +672,32 @@
       else J().select(sel[0]);
       return;
     }
+    if (act === "pick" || act === "mark") {
+      ev.preventDefault();
+      const ids = String(t.dataset.ids || t.dataset.id || "").split(",").filter(Boolean);
+      const kind = t.dataset.kind || "seg";
+      const st = t.dataset.st || "";
+      const selType = kind === "trunk" ? "trunk" : kind === "node" ? "node" : "seg";
+      const multi = ids.map((id) => ({ type: selType, id }));
+      const f = {
+        key: t.dataset.key || ("rr:" + st + ":" + (ids[0] || "")),
+        storey: st,
+        x: +t.dataset.x,
+        y: +t.dataset.y,
+        sel: multi[0] || null,
+        multi: multi.length > 1 ? multi : null,
+        rule: t.dataset.rule || "",
+        msg: t.dataset.msg || "",
+      };
+      window.__kcSel = f.key;
+      if (window.kcOpenFinding) window.kcOpenFinding(f);
+      if (act === "mark" && window.__kcOpenFindings) window.__kcOpenFindings();
+      return;
+    }
+    if (act === "ductfix" || act === "reroute" || act === "fix") {
+      const label = act === "fix" ? "Align " : "Re-routing ";
+      if (window.__kcToast) window.__kcToast(label + (t.dataset.id || "") + "…");
+    }
     if (act === "ductfix") {
       ev.preventDefault();
       if (window.__rrFixDuct) window.__rrFixDuct(t.dataset.st, t.dataset.id);
@@ -748,57 +792,76 @@
     const more = extra.slice(0, 4).map((id) => `<div class="rrfitem"><span>${esc(id)}</span> <button type="button" data-rr="reroute" data-id="${esc(id)}" data-st="${esc(active())}">Reroute</button></div>`).join("");
     return `<div class="rrfg"><b>Clash</b> <span>${rows.length + extra.length}</span>${items}${more}</div>`;
   }
+  function groupRuns(rows) {
+    const map = new Map();
+    for (const r of rows) {
+      const o = r.obj;
+      if (!o) continue;
+      const key = o.routeId ? o.storey + "|route|" + o.routeId : o.storey + "|" + o.kind + "|" + o.id;
+      let g = map.get(key);
+      if (!g) {
+        const pts = o.pts || [];
+        const x = pts.length ? (pts[0][0] + pts[pts.length - 1][0]) / 2 : 0;
+        const y = pts.length ? (pts[0][1] + pts[pts.length - 1][1]) / 2 : 0;
+        g = { key, kind: o.kind, id: o.id, ids: [], storey: o.storey || "", x, y, name: o.name || o.id, msg: (r.bad || []).join(", ") };
+        map.set(key, g);
+      }
+      if (g.ids.indexOf(o.id) < 0) g.ids.push(o.id);
+      const extra = (r.bad || []).join(", ");
+      if (extra && g.msg.indexOf(extra) < 0) g.msg = g.msg ? g.msg + ", " + extra : extra;
+    }
+    return [...map.values()];
+  }
   function paintFindings() {
     const checks = document.getElementById("checks");
     const box = checks && checks.querySelector(".body");
-    const visible = !!(checks && getComputedStyle(checks).display !== "none" && !document.body.classList.contains("hide-checks"));
+    if (!box) return;
     let host = document.getElementById("rrfind");
+    if (host && host.tagName !== "DETAILS") { host.remove(); host = null; }
+    const wasOpen = host ? host.open : false;
     if (!host) {
-      host = document.createElement("div");
+      host = document.createElement("details");
       host.id = "rrfind";
     }
-    const hits = [...current().values()];
-    if (!hits.length) {
-      const extra = ovfBlock() + rerouteHtml(hits);
-      if (!extra && !visible) { host.remove(); return; }
-      if (!visible && extra) {
-        host.classList.add("rrfloat");
-        if (host.parentElement !== document.body) document.body.appendChild(host);
-        host.innerHTML = `<div class="rrfindh">Findings</div>` + extra;
-        return;
-      }
-      if (box && host.parentElement !== box) box.prepend(host);
-      host.classList.remove("rrfloat");
-      host.innerHTML = `<div class="rrfindh">Findings</div>` + (extra || `<div class="muted">No routing-rule violations.</div>`);
-      return;
+    host.classList.remove("rrfloat");
+    const chk = document.getElementById("kcchk");
+    if (host.parentElement !== box) {
+      if (chk && chk.parentElement === box) chk.insertAdjacentElement("afterend", host);
+      else box.appendChild(host);
+    } else if (chk && chk.parentElement === box && host.previousElementSibling !== chk) {
+      chk.insertAdjacentElement("afterend", host);
     }
-    if (visible && box) {
-      if (host.parentElement !== box) box.prepend(host);
-      host.classList.remove("rrfloat");
-    } else {
-      host.classList.add("rrfloat");
-      if (host.parentElement !== document.body) document.body.appendChild(host);
-    }
-    const st = active();
-    const rank = (h) => (h.obj.storey === st ? 0 : 1) + (h.obj.kind === "seg" ? 0 : 0.5);
+    let hits = [];
+    try { hits = [...current().values()]; } catch (e) { hits = []; }
     const groups = new Map();
-    for (const h of hits) for (const name of h.bad) {
+    for (const h of hits) for (const name of h.bad || []) {
       if (!groups.has(name)) groups.set(name, []);
       groups.get(name).push(h);
     }
-    if (!hits.length) { host.innerHTML = `<div class="rrfindh">Findings</div><div class="muted">No routing-rule violations.</div>`; return; }
-    let html = `<div class="rrfindh">Findings <span>${hits.length}</span></div>`;
+    const openRules = {};
+    host.querySelectorAll("details[data-rule]").forEach((d) => { openRules[d.dataset.rule] = d.open; });
+    const sel = window.__kcSel || "";
+    let inner = "";
     for (const [name, rows] of groups) {
-      rows.sort((a, b) => (canSquare(b.obj) ? 0 : 1) - (canSquare(a.obj) ? 0 : 1) || rank(a) - rank(b));
-      const fixable = name === "Align";
-      const fixableRows = fixable ? rows.filter((r) => canSquare(r.obj)) : [];
-      const shown = fixableRows.slice(0, 8);
-      const items = shown.map((r) => `<div class="rrfitem"><span>${esc(r.obj.storey)} ${esc(r.obj.name)}</span> <button type="button" data-rr="fix" data-kind="${r.obj.kind}" data-id="${esc(r.obj.id)}" data-st="${esc(r.obj.storey)}">Fix</button></div>`).join("");
-      const noted = fixable ? rows.filter((r) => r.obj.storey === active() && !canSquare(r.obj)).slice(0, 4).map((r) => `<div class="rrfitem"><span>${esc(r.obj.storey)} ${esc(r.obj.name)}</span></div>`).join("") : "";
-      const more = fixableRows.length > shown.length ? `<div class="rrfitem"><span>+${fixableRows.length - shown.length}</span></div>` : "";
-      html += `<div class="rrfg"><b>${esc(name)}</b> <span>${rows.length}</span>${items}${noted}${more}</div>`;
+      const runs = groupRuns(rows);
+      const hit = runs.some((run) => sel === "rr:" + run.key);
+      const open = (openRules[name] || hit) ? " open" : "";
+      inner += `<details class="rrfg" data-rule="${esc(name)}"${open}><summary><b>${esc(name)}</b> <span>${runs.length}</span></summary>`;
+      for (const run of runs) {
+        const key = "rr:" + run.key;
+        const on = sel === key ? " kcsel" : "";
+        inner += `<div class="rrrun${on}" data-rr="pick" data-key="${esc(key)}" data-kind="${esc(run.kind)}" data-id="${esc(run.id)}" data-ids="${esc(run.ids.join(","))}" data-st="${esc(run.storey)}" data-x="${run.x}" data-y="${run.y}" data-rule="${esc(name)}" data-msg="${esc(run.msg)}"><span>${esc(run.storey)} ${esc(run.name)}</span><span>${run.ids.length}</span></div>`;
+        if (sel === key) {
+          const fixAct = run.kind === "seg" && rows.some((r) => r.obj && r.obj.manual) ? "ductfix" : "fix";
+          inner += `<div class="kcdet"><div class="muted small">${esc(name)} · ${esc(run.msg)}</div><div class="pbtns"><button type="button" data-rr="${fixAct}" data-kind="${esc(run.kind)}" data-id="${esc(run.id)}" data-st="${esc(run.storey)}">Fix</button></div></div>`;
+        }
+      }
+      inner += `</details>`;
     }
-    host.innerHTML = html + manualFixHtml(hits) + rerouteHtml(hits) + ovfBlock();
+    inner += manualFixHtml(hits) + rerouteHtml(hits) + ovfBlock();
+    const nGroups = groups.size;
+    host.innerHTML = `<summary class="rrfindh">Routing rules <span>${nGroups}</span></summary>` + (inner || `<div class="muted small">No routing-rule violations.</div>`);
+    host.open = wasOpen || String(sel).indexOf("rr:") === 0;
   }
 
   function paintMarks() {
@@ -809,22 +872,23 @@
       document.body.appendChild(layer);
     }
     const st = active();
-    const marks = [...current().values()].filter((h) => h.obj.storey === st && h.bad.some((n) => n === "Align" || String(n).indexOf("Orthogonal") === 0 || String(n).indexOf("Clearance") === 0 || n === "Keep-outs")).slice(0, 40);
-    layer.innerHTML = marks.map((h) => {
-      const pts = h.obj.pts;
-      const x = (pts[0][0] + pts[pts.length - 1][0]) / 2, y = (pts[0][1] + pts[pts.length - 1][1]) / 2;
-      const manual = !!h.obj.manual;
-      const label = h.bad.filter((n) => n === "Align" || String(n).indexOf("Orthogonal") === 0 || String(n).indexOf("Clearance") === 0 || n === "Keep-outs").join(" · ");
-      const act = manual ? "ductfix" : "fix";
-      return `<button type="button" class="rrdot" data-rr="${act}" data-kind="${esc(h.obj.kind)}" data-id="${esc(h.obj.id)}" data-st="${esc(h.obj.storey)}" data-x="${x}" data-y="${y}" data-label="${esc(label)}" title="${esc(label || "Routing")}"></button>`;
+    let hits = [];
+    try { hits = [...current().values()].filter((h) => h.obj && h.obj.storey === st); } catch (e) { hits = []; }
+    const runs = groupRuns(hits);
+    layer.innerHTML = runs.slice(0, 40).map((run) => {
+      const key = "rr:" + run.key;
+      return `<button type="button" class="rrdot" data-rr="mark" data-key="${esc(key)}" data-kind="${esc(run.kind)}" data-id="${esc(run.id)}" data-ids="${esc(run.ids.join(","))}" data-st="${esc(run.storey)}" data-x="${run.x}" data-y="${run.y}" data-rule="${esc(run.msg)}" data-msg="${esc(run.msg)}" data-label="${esc(run.msg)}" title="${esc(run.msg || "Routing")}"></button>`;
     }).join("");
     positionMarks();
     paintOverlay();
   }
   function positionMarks() {
+    const nodes = [];
     const layer = document.getElementById("rrmarks");
-    if (!layer) return;
-    for (const dot of layer.children) {
+    if (layer) nodes.push(...layer.children);
+    const kc = document.getElementById("kcmarks");
+    if (kc) nodes.push(...kc.children);
+    for (const dot of nodes) {
       let s;
       try { s = J().toScreen(+dot.dataset.x, +dot.dataset.y); } catch { continue; }
       if (!s) continue;
@@ -848,26 +912,29 @@
   }
 
   function refresh() {
+    if (window.__kcMoving && window.__kcMoving()) return;
     invalidate();
     try { paintFindings(); } catch (e) { /* panel may be closed */ }
     try { paintMarks(); } catch (e) { /* view not ready */ }
+    try { if (window.__kcPaintMarks) window.__kcPaintMarks(); } catch (e) { /* checks */ }
   }
-  window.__rrShowFindings = function () {
+  window.__kcOpenFindings = function () {
+    if (window.__wheel && window.__wheel.show) window.__wheel.show("checks");
+    if (window.__wheel && window.__wheel.front) window.__wheel.front("checks");
+    try { if (window.__kcRenderChecks) window.__kcRenderChecks(); } catch (e) { /* list */ }
     try { paintFindings(); } catch (e) { /* list */ }
-    let host = document.getElementById("rrfind");
-    const checks = document.getElementById("checks");
-    const checksOpen = checks && getComputedStyle(checks).display !== "none";
-    if (!host) {
-      host = document.createElement("div");
-      host.id = "rrfind";
-      host.className = "rrfloat";
-      host.innerHTML = `<div class="rrfindh">Findings</div><div class="muted">No findings.</div>`;
-      document.body.appendChild(host);
-    } else if (!checksOpen) {
-      host.classList.add("rrfloat");
-      if (host.parentElement !== document.body) document.body.appendChild(host);
-    }
-    if (host.scrollIntoView) host.scrollIntoView({ block: "nearest" });
+    const sel = window.__kcSel || "";
+    const first = String(sel).indexOf("rr:") === 0
+      ? document.querySelector("#rrfind .kcsel, #rrfind")
+      : document.querySelector("#kcchk .kcsel, #kcchk .chk.bad, #kcchk .chk.warn, #kcchk .chk, #rrfind .rrrun");
+    if (first && first.scrollIntoView) first.scrollIntoView({ block: "nearest" });
+  };
+  window.__kcScrollSel = function () {
+    const el = document.querySelector("#kcchk .kcsel, #rrfind .kcsel, #rrfind details[open]");
+    if (el && el.scrollIntoView) el.scrollIntoView({ block: "nearest" });
+  };
+  window.__rrShowFindings = function () {
+    if (window.__kcOpenFindings) window.__kcOpenFindings();
   };
 
   window.__routeAnnotate = function () {
@@ -921,6 +988,16 @@ body.jopen.copen #rrfind.rrfloat{top:auto;bottom:108px;left:340px;right:12px;wid
 .rrn{min-width:28px;background:#fff3e0;color:#9a4b00;font-weight:700}
 .rrbad{color:#9a4b00}
 .rrline{margin:4px 10px 0;font-size:12px;color:#9a4b00}
+#rrfind{display:block;margin-top:8px}
+#rrfind>summary{cursor:pointer;font-weight:750;font-size:12px}
+.rrrun{display:flex;justify-content:space-between;gap:6px;padding:3px 2px;cursor:pointer;font-size:12px;border-radius:6px}
+.rrrun.kcsel,.chk.kcsel{outline:1px solid #5b8fc7}
+#kcmarks{position:fixed;inset:0;pointer-events:none;z-index:5}
+.kcdot{position:absolute;width:12px;height:12px;margin:-6px 0 0 -6px;border:0;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.25);pointer-events:auto;cursor:pointer;padding:0}
+.kcdot.bad{background:#e5484d}
+.kcdot.warn{background:#d97706}
+#kcchk .kch{font-weight:750;font-size:12px;display:flex;justify-content:space-between;margin:0 0 6px}
+#kcchk .kcrow{display:block;width:100%;text-align:left;background:transparent;border:0;padding:0;font:inherit;color:inherit;cursor:pointer}
 `;
     document.head.appendChild(style);
   }

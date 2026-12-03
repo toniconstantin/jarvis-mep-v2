@@ -197,9 +197,35 @@ body.wheel-on #top .brand{cursor:grab}
     if (el) {
       el.classList.remove("w-user-closed");
       if (display) el.style.display = display;
+      el.style.zIndex = String(++zTop);
     }
     save();
     applyChrome();
+  }
+  function hidePanel(id) {
+    closeWindow(id);
+  }
+  function isShown(id) {
+    if (id === "checks") return showChecks(step());
+    if (id === "concept") return showConcept(step());
+    if (state.closed[id]) return false;
+    const el = document.getElementById(id);
+    if (!el || el.classList.contains("w-user-closed")) return false;
+    return getComputedStyle(el).display !== "none";
+  }
+  function front(id) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.style.zIndex = String(++zTop);
+  }
+  function syncBundle() {
+    if (typeof window.__uiSync !== "function") return;
+    const n = step();
+    window.__uiSync({
+      checks: showChecks(n),
+      concept: showConcept(n),
+      storeys: !state.closed.storeys,
+    });
   }
   function toggleJarvis() {
     const el = document.getElementById("jarvis");
@@ -819,6 +845,7 @@ body.wheel-on #top .brand{cursor:grab}
     paintChip();
     armWindows();
     if (root && !root.hidden) paintWheel();
+    syncBundle();
   }
   function schedule() {
     if (drag || raf) return;
@@ -833,6 +860,7 @@ body.wheel-on #top .brand{cursor:grab}
     e.preventDefault();
   }
   function onDown(e) {
+    if (e.button === 0 && window.__kcArrowCommit) window.__kcArrowCommit();
     if (e.button != null && e.button !== 0) return;
     const close = e.target.closest && e.target.closest("[data-wclose]");
     if (close) {
@@ -998,10 +1026,45 @@ body.wheel-on #top .brand{cursor:grab}
   window.__wheel = {
     open: (x, y) => openWheel(x, y),
     close: closeWheel,
+    show: (id) => showPanel(id, id === "checks" || id === "concept" || id === "storeys" || id === "props" ? "flex" : undefined),
+    hide: (id) => hidePanel(id),
+    isShown: (id) => isShown(id),
+    front: (id) => front(id),
     hit,
     sector,
     get layer() { return layer; },
     get hot() { return hotId; },
     slots: () => rings(),
   };
+
+  document.addEventListener("click", (ev) => {
+    const b = ev.target.closest && ev.target.closest("#dock [data-p]");
+    if (!b) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const id = b.dataset.p;
+    if (isShown(id)) hidePanel(id);
+    else showPanel(id, id === "checks" || id === "concept" || id === "storeys" ? "flex" : undefined);
+  }, true);
+
+  let kcRight = false;
+  function kcEditable(t) {
+    return !!(t && t.closest && t.closest("input, textarea, select, [contenteditable]"));
+  }
+  function kcOnCanvas(t) {
+    if (!t) return false;
+    if (t.tagName === "CANVAS") return true;
+    return !!(t.closest && t.closest("canvas"));
+  }
+  document.addEventListener("pointerdown", (ev) => {
+    if (ev.button !== 2) return;
+    kcRight = kcOnCanvas(ev.target);
+  }, true);
+  document.addEventListener("pointerup", (ev) => {
+    if (ev.button === 2) setTimeout(() => { kcRight = false; }, 0);
+  }, true);
+  document.addEventListener("contextmenu", (ev) => {
+    if (kcEditable(ev.target) && !kcRight) return;
+    ev.preventDefault();
+  }, true);
 })();

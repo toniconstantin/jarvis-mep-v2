@@ -612,11 +612,24 @@
     }
     return changed;
   }
+  let flexStores = null;
+  let geoSnap = null;
+  let pendingResize = [];
+  function flexReady(b, tid, chain, dn) {
+    const head = chain[0];
+    if (!head || (head.a !== tid && head.b !== tid)) return false;
+    if (!head.flex || head.shape !== "round" || head.dMm !== dn || head.duty !== "branch") return false;
+    const len = segLen(b, head);
+    if (len > FLEX_M + 0.05) return false;
+    if (chain.length > 1 && len < FLEX_M - 0.15) return false;
+    return true;
+  }
   function applyFlex() {
     const p = project();
     if (!p || !p.storeys) return false;
     let changed = false;
     for (const st in p.storeys) {
+      if (flexStores && !flexStores.has(st)) continue;
       const b = p.storeys[st];
       if (!b || !b.nodes || !b.segs) continue;
       const terms = [];
@@ -646,6 +659,7 @@
         if (!chain.length) continue;
         const q = knownFlow(st, chain[0], term) || knownFlow(st, chain[chain.length - 1], term);
         const dn = flexDn(q || 80);
+        if (flexReady(b, tid, chain, dn)) continue;
         const total = chain.reduce((n, seg) => n + segLen(b, seg), 0);
         if (chain.length === 1 && total <= FLEX_M + 0.05) {
           if (markFlex(chain[0], dn)) changed = true;
@@ -765,38 +779,157 @@
     if (ruleOn("ratio") && h > 0 && w / h > ratio + 0.05) h = snapSection(w / ratio);
     return { w: w, h: h };
   }
-  function applyRuleSize() {
+  function sizeLocked(s) {
+    return !!(s && (s.sizeLock || s.locked || s.manual));
+  }
+  function hasSize(s) {
+    return !!(s && (s.wMm || s.hMm || s.dMm || s.w || s.h));
+  }
+  function wantSize(st, s) {
+    if (!s || s.flex || s.shape === "round") return null;
+    const q = knownFlow(st, s, null);
+    if (!(q > 20)) return null;
+    const side = sectionFor(q);
+    return { w: side.w, h: side.h, wMm: Math.round(side.w * 1000), hMm: Math.round(side.h * 1000) };
+  }
+  function sourceDist(b) {
+    const adj = {};
+    for (const id in b.segs) {
+      const s = b.segs[id];
+      if (!s) continue;
+      (adj[s.a] || (adj[s.a] = [])).push(s.b);
+      (adj[s.b] || (adj[s.b] = [])).push(s.a);
+    }
+    const dist = {};
+    const q = [];
+    for (const id in b.nodes) {
+      const n = b.nodes[id];
+      if (n && (n.kind === "source" || n.kind === "riser")) { dist[id] = 0; q.push(id); }
+    }
+    for (let i = 0; i < q.length; i++) {
+      const u = q[i];
+      for (const v of adj[u] || []) if (dist[v] == null) { dist[v] = dist[u] + 1; q.push(v); }
+    }
+    return dist;
+  }
+  function walkUp(b, seg, dist, into) {
+    let cur = seg;
+    const seen = new Set([seg.id]);
+    let guard = 0;
+    while (cur && guard++ < 60) {
+      const da = dist[cur.a], db = dist[cur.b];
+      if (da == null && db == null) break;
+      const nodeId = (db == null || (da != null && da <= db)) ? cur.a : cur.b;
+      const node = b.nodes[nodeId];
+      if (!node || node.kind === "source" || node.kind === "riser") break;
+      let nxt = null;
+      for (const id in b.segs) {
+        if (seen.has(id)) continue;
+        const o = b.segs[id];
+        if (!o || (o.a !== nodeId && o.b !== nodeId)) continue;
+        const other = o.a === nodeId ? o.b : o.a;
+        if (dist[other] != null && dist[nodeId] != null && dist[other] < dist[nodeId]) { nxt = o; break; }
+      }
+      if (!nxt) break;
+      seen.add(nxt.id);
+      into.add(nxt.id);
+      cur = nxt;
+    }
+  }
+  function applyRuleSize(stores, dirtyIds) {
     if (!ruleOn("vel") && !ruleOn("ratio")) return false;
     const p = project();
     if (!p || !p.storeys) return false;
+    if (!stores || !stores.size) return false;
+    pendingResize = pendingResize.filter((j) => !stores.has(j.st));
     let changed = false;
-    for (const st in p.storeys) {
+    for (const st of stores) {
       const b = p.storeys[st];
       if (!b || !b.segs || !b.nodes) continue;
-      for (const id in b.segs) {
-        const s = b.segs[id];
-        if (!s || s.flex || s.shape === "round") continue;
-        const a = b.nodes[s.a], bn = b.nodes[s.b];
-        if (!a || !bn) continue;
-        if (a.kind === "terminal" || bn.kind === "terminal") continue;
-        const term = null;
-        const q = knownFlow(st, s, term);
-        if (!(q > 20)) continue;
-        const side = sectionFor(q);
-        const wMm = Math.round(side.w * 1000);
-        const hMm = Math.round(side.h * 1000);
-        if (s.wMm !== wMm || s.hMm !== hMm) {
-          s.w = side.w;
-          s.h = side.h;
-          s.wMm = wMm;
-          s.hMm = hMm;
-          s.duty = s.duty || "dist";
-          changed = true;
-        }
+      const direct = new Set();
+      for (const key of dirtyIds || []) {
+        const parts = String(key).split("|");
+        if (parts[0] === st && b.segs[parts[1]]) direct.add(parts[1]);
       }
+      if (!direct.size) continue;
+      const upstream = new Set();
+      const dist = sourceDist(b);
+      for (const id of direct) if (b.segs[id]) walkUp(b, b.segs[id], dist, upstream);
+      for (const id of direct) upstream.delete(id);
+      const write = (s, side) => {
+        if (!side || s.wMm === side.wMm && s.hMm === side.hMm) return false;
+        s.w = side.w;
+        s.h = side.h;
+        s.wMm = side.wMm;
+        s.hMm = side.hMm;
+        s.duty = s.duty || "dist";
+        return true;
+      };
+      const consider = (id, mode) => {
+        const s = b.segs[id];
+        if (!s || s.flex || s.shape === "round") return;
+        const a = b.nodes[s.a], bn = b.nodes[s.b];
+        if (!a || !bn || a.kind === "terminal" || bn.kind === "terminal") return;
+        const side = wantSize(st, s);
+        if (!side) return;
+        if (sizeLocked(s)) {
+          if (mode === "up" && (s.wMm !== side.wMm || s.hMm !== side.hMm)) pendingResize.push({ st, id, w: side.w, h: side.h, wMm: side.wMm, hMm: side.hMm });
+          return;
+        }
+        if (mode === "edit" || !hasSize(s)) {
+          if (write(s, side)) changed = true;
+          return;
+        }
+        if (s.wMm !== side.wMm || s.hMm !== side.hMm) pendingResize.push({ st, id, w: side.w, h: side.h, wMm: side.wMm, hMm: side.hMm });
+      };
+      for (const id of direct) consider(id, "edit");
+      for (const id of upstream) consider(id, "up");
     }
     return changed;
   }
+  window.__kcPendingResize = function () { return pendingResize.map((j) => ({ st: j.st, id: j.id, w: j.w, h: j.h, wMm: j.wMm, hMm: j.hMm })); };
+  window.__kcApplyResize = function () {
+    const jobs = pendingResize.slice();
+    if (!jobs.length) return 0;
+    const apply = () => {
+      const p = project();
+      if (!p) return;
+      for (const job of jobs) {
+        const b = p.storeys && p.storeys[job.st];
+        const s = b && b.segs && b.segs[job.id];
+        if (!s || sizeLocked(s)) continue;
+        s.w = job.w;
+        s.h = job.h;
+        s.wMm = job.wMm;
+        s.hMm = job.hMm;
+        s.duty = s.duty || "dist";
+      }
+    };
+    if (window.__kcCommit) window.__kcCommit(apply);
+    else if (window.jarvisMutate) window.jarvisMutate(apply);
+    else apply();
+    pendingResize = [];
+    return jobs.length;
+  };
+  window.__kcPreviewResize = function () {
+    const jobs = pendingResize.slice();
+    if (!jobs.length) {
+      if (window.__kcToast) window.__kcToast("Nothing to resize");
+      return;
+    }
+    let bar = document.getElementById("rrbar");
+    if (!bar) {
+      bar = document.createElement("div");
+      bar.id = "rrbar";
+      document.body.appendChild(bar);
+    }
+    const n = jobs.length;
+    bar.innerHTML = `<b>Resize ${n} upstream segment${n === 1 ? "" : "s"}</b> <span>Not applied.</span> <button type="button" id="kc-size-ok">Accept</button> <button type="button" id="kc-size-no">Reject</button>`;
+    const ok = document.getElementById("kc-size-ok");
+    const no = document.getElementById("kc-size-no");
+    if (ok) ok.onclick = () => { bar.remove(); window.__kcApplyResize(); if (window.__kcToast) window.__kcToast("Resized " + n + " upstream segment" + (n === 1 ? "" : "s")); };
+    if (no) no.onclick = () => bar.remove();
+  };
   function lay(st, pts, sys, duty, q, startId) {
     const path = cleanPts(pts);
     if (path.length < 2 && !startId) return null;
@@ -902,6 +1035,7 @@
     return n;
   }
   function migrate() {
+    if (window.__kcMoving && window.__kcMoving()) return;
     if (migrating) return;
     const c = concept();
     const p = project();
@@ -937,8 +1071,7 @@
       c.rconn = {};
       c.realRoutes = 1;
       gapCache = { sig: "", map: {} };
-      try { applyFlex(); } catch (e) { /* flex on the next pass */ }
-      redraw();
+      try { redraw(); } catch (e) { /* view */ }
       paint();
     } finally {
       migrating = false;
@@ -1319,13 +1452,55 @@
   watchJarvis();
 
   let settleN = 0;
+  function takeSnap() {
+    const p = project();
+    const snap = {};
+    if (!p || !p.storeys) return snap;
+    for (const st in p.storeys) {
+      const b = p.storeys[st];
+      if (!b) continue;
+      const segs = {};
+      const nodes = b.nodes || {};
+      for (const id in b.segs || {}) {
+        const s = b.segs[id];
+        if (!s) continue;
+        const a = nodes[s.a], bn = nodes[s.b];
+        segs[id] = a && bn ? [s.a, s.b, +a.x, +a.y, +bn.x, +bn.y, s.flex ? 1 : 0].join(",") : "";
+      }
+      snap[st] = segs;
+    }
+    return snap;
+  }
+  function editedSinceSnap() {
+    const next = takeSnap();
+    if (!geoSnap) {
+      geoSnap = next;
+      return { stores: new Set(), segs: new Set(), next };
+    }
+    const stores = new Set();
+    const segs = new Set();
+    const sts = new Set([...Object.keys(geoSnap), ...Object.keys(next)]);
+    for (const st of sts) {
+      const a = geoSnap[st] || {};
+      const b = next[st] || {};
+      const ids = new Set([...Object.keys(a), ...Object.keys(b)]);
+      for (const id of ids) if (a[id] !== b[id]) { stores.add(st); segs.add(st + "|" + id); }
+    }
+    return { stores, segs, next };
+  }
   function settle() {
+    if (window.__kcMoving && window.__kcMoving()) return;
     if (settleN > 3) { settleN = 0; return; }
+    const diff = editedSinceSnap();
+    if (!diff.stores.size) { settleN = 0; return; }
+    flexStores = diff.stores;
     let changed = false;
     try { syncAhuVolumes(); } catch (e) { /* volumes */ }
     try { if (applyFlex()) changed = true; } catch (e) { /* flex on the next pass */ }
     try { if (window.__rrConform && window.__rrConform()) changed = true; } catch (e) { /* rules */ }
-    try { if (applyRuleSize()) changed = true; } catch (e) { /* section */ }
+    try { if (applyRuleSize(diff.stores, diff.segs)) changed = true; } catch (e) { /* section */ }
+    flexStores = null;
+    geoSnap = takeSnap();
     if (!changed) { settleN = 0; return; }
     settleN++;
     redraw();
