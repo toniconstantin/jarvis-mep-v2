@@ -1,6 +1,10 @@
 /* Project open, step keys, and local checkpoints.
    The engineer designs. A loaded file is migrated, never merged into another project. */
 (function () {
+  if (!window.__BUILDING) {
+    try { window.jarvis = undefined; } catch (e) { /* named element */ }
+    return;
+  }
   var APP_VERSION = "1.1";
   var SCHEMA = "jarvis-mep-project/2";
   var STEPS = [
