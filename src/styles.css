@@ -1,0 +1,70 @@
+@import "tailwindcss";
+
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+
+  html,
+  body {
+    height: 100%;
+    margin: 0;
+    background: #eef2f6;
+    color: #1b2430;
+  }
+}
+
+.stage {
+  position: fixed;
+  inset: 0;
+  background: #eef2f6;
+}
+
+.frame {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+  background: #eef2f6;
+}
+
+.boot {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  background: #eef2f6;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+.boot-gone {
+  display: none;
+}
+
+.mark {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-weight: 800;
+  background: conic-gradient(#2f7de1, #7b3fe4, #2fb36b, #2f7de1);
+  box-shadow: 0 0 16px #39c5e8;
+}
+
+.boot strong {
+  display: block;
+  font-size: 18px;
+  letter-spacing: 0.2px;
+}
+
+.boot span {
+  display: block;
+  color: #6b7686;
+  font-size: 13px;
+}
