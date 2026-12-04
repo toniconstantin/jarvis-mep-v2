@@ -76,6 +76,12 @@
       });
     }
     delete c.derived;
+    delete c.fireCrossings;
+    if (!Array.isArray(c.compartments)) c.compartments = [];
+    if (!c.damperMeta || typeof c.damperMeta !== "object" || Array.isArray(c.damperMeta)) c.damperMeta = {};
+    if (!Array.isArray(c.manualDampers)) c.manualDampers = [];
+    if (!c.fireExempt || typeof c.fireExempt !== "object" || Array.isArray(c.fireExempt)) c.fireExempt = {};
+    if (!c.fireDev || typeof c.fireDev !== "object" || Array.isArray(c.fireDev)) c.fireDev = {};
     if (c.airQuantities) delete c.airQuantities.rooms;
     delete c.findings;
     delete c.savedFindings;

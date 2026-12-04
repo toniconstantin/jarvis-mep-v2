@@ -252,7 +252,7 @@
     }
     const shafts = (c.shafts || []).map((s) => s.id + ":" + (s.ahuId || "") + ":" + (s.airType || "") + ":" + (s.status || "")).join(",");
     const ahus = (c.ahus || []).map((a) => a.id + ":" + (a.qSup || 0) + ":" + (a.qEta || 0) + ":" + (a.type || "") + ":" + (a.x || 0)).join(",");
-    return [c.routePhase || "", c.routeV || "", c.realRoutes || 0, p.nextId || 0, n, shafts, ahus].join("|");
+    return [c.routePhase || "", (typeof window.__kcVelFor === "function" ? window.__kcVelFor("main") : ""), c.realRoutes || 0, p.nextId || 0, n, shafts, ahus].join("|");
   }
   let gapCache = { sig: "", map: {} };
   function gapsRaw(id) {
