@@ -1,0 +1,42 @@
+/* Component library. Sits inside the existing Library tab and the pick modal. */
+.libswitch{display:inline-flex;gap:0;margin-left:8px;border:1px solid #c5d0dc;border-radius:8px;overflow:hidden;vertical-align:middle}
+.libswitch button{border:0;background:#f4f7fb;padding:3px 8px;font:12px/1.2 system-ui,sans-serif;cursor:pointer;color:#1b2430}
+.libswitch button.on{background:#1b2430;color:#fff}
+body.libcomp #rulebook{width:min(1080px,calc(100% - 24px))}
+.libapp{display:flex;flex-direction:column;gap:8px;min-height:0;height:100%}
+.libtabs,.libsub{display:flex;flex-wrap:wrap;gap:4px}
+.libtabs button,.libsub button,.libbar button,.libbtn{border:1px solid #c5d0dc;background:#fff;border-radius:8px;padding:4px 8px;font:12px/1.2 system-ui,sans-serif;cursor:pointer;color:#1b2430}
+.libtabs button.on,.libsub button.on{background:#1b2430;color:#fff;border-color:#1b2430}
+.libbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.libbar input,.libbar select,.libform input,.libform select,.libform textarea{font:12px system-ui,sans-serif;border:1px solid #c5d0dc;border-radius:6px;padding:3px 6px;background:#fff;color:#1b2430}
+.libbar label{display:flex;align-items:center;gap:4px;font-size:12px}
+.libsplit{display:grid;grid-template-columns:minmax(240px,340px) minmax(0,1fr);gap:8px;min-height:0;flex:1}
+.liblist{min-height:0;max-height:min(62vh,640px);overflow:auto;border:1px solid #e1e7ef;border-radius:8px;background:#fff}
+.librow{display:grid;grid-template-columns:1fr auto;gap:2px 8px;padding:6px 8px;border-bottom:1px solid #eef2f6;cursor:pointer;font-size:12px}
+.librow.on{background:#e8f1fb}
+.librow b{font-weight:600}
+.librow small{color:#5c6b7a}
+.libpage{display:flex;gap:8px;align-items:center;font-size:12px;color:#5c6b7a}
+.libdetail{overflow:auto;max-height:min(62vh,640px);padding-right:4px;font-size:12px}
+.libdetail h3{margin:0 0 4px;font-size:15px}
+.libchip{display:inline-block;border-radius:99px;padding:1px 7px;font-size:11px;background:#e8eef6;margin-left:4px}
+.libchip.user{background:#e5f6ea}
+.libchip.manufacturer-import{background:#fff4d6}
+.libgap{color:#8b97a3}
+.liblit{margin-top:8px;padding:8px;border:1px dashed #c5d0dc;border-radius:8px;background:#f8fafc}
+.liblit h4{margin:0 0 4px;font-size:12px}
+.libsvg{width:100%;height:120px;background:#f8fafc;border-radius:8px;border:1px solid #e1e7ef}
+.libfacts{display:grid;grid-template-columns:140px 1fr;gap:2px 8px;margin:6px 0}
+.libfacts span{color:#5c6b7a}
+.libsrc a{color:#1d4e89}
+.libactions{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.libsuggest{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+.libsuggest button{text-align:left}
+#libmodal{position:fixed;inset:0;z-index:120;background:rgba(16,22,32,.45);display:flex;align-items:flex-start;justify-content:center;padding:24px 12px}
+#libmodal .libsheet{background:#fff;color:#1b2430;width:min(1080px,100%);max-height:calc(100% - 24px);overflow:auto;border-radius:12px;padding:12px 14px;box-shadow:0 16px 50px rgba(0,0,0,.28)}
+.libform{display:grid;gap:6px}
+.libform label{display:grid;grid-template-columns:160px 1fr;gap:6px;align-items:center}
+.libpts{width:100%;border-collapse:collapse;font-size:12px}
+.libpts th,.libpts td{border-bottom:1px solid #e1e7ef;padding:2px 4px;text-align:left}
+.liberr{color:#9b2c2c;font-size:12px}
+@media(max-width:800px){.libsplit{grid-template-columns:1fr}.libdetail{max-height:none}}

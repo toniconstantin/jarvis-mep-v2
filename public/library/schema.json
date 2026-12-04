@@ -1,0 +1,2213 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "jarvis-library/component.schema.json",
+ "title": "Jarvis MEP ventilation component (manufacturer product variant)",
+ "description": "One orderable size/variant of a manufacturer product. Units: mm, kg, m3/h, Pa, dB. Unknown values MUST be null, never estimated. Every entry needs >=1 source.",
+ "type": "object",
+ "required": [
+  "id",
+  "category",
+  "ifc_entity",
+  "ifc_predefined_type",
+  "manufacturer",
+  "series",
+  "model",
+  "sources"
+ ],
+ "additionalProperties": false,
+ "$defs": {
+  "num": {
+   "type": [
+    "number",
+    "null"
+   ]
+  },
+  "posnum": {
+   "type": [
+    "number",
+    "null"
+   ],
+   "minimum": 0
+  },
+  "vec3": {
+   "type": "array",
+   "items": {
+    "type": "number"
+   },
+   "minItems": 3,
+   "maxItems": 3
+  },
+  "octave": {
+   "type": [
+    "object",
+    "null"
+   ],
+   "description": "Octave-band values in dB, centre frequencies 63..8000 Hz",
+   "additionalProperties": false,
+   "properties": {
+    "63": {
+     "$ref": "#/$defs/num"
+    },
+    "125": {
+     "$ref": "#/$defs/num"
+    },
+    "250": {
+     "$ref": "#/$defs/num"
+    },
+    "500": {
+     "$ref": "#/$defs/num"
+    },
+    "1000": {
+     "$ref": "#/$defs/num"
+    },
+    "2000": {
+     "$ref": "#/$defs/num"
+    },
+    "4000": {
+     "$ref": "#/$defs/num"
+    },
+    "8000": {
+     "$ref": "#/$defs/num"
+    }
+   }
+  },
+  "connection": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "role",
+    "shape"
+   ],
+   "properties": {
+    "role": {
+     "enum": [
+      "inlet",
+      "outlet",
+      "supply",
+      "extract",
+      "outdoor_air",
+      "exhaust_air",
+      "supply_air",
+      "extract_air",
+      "duct_side_a",
+      "duct_side_b",
+      "spigot",
+      "branch",
+      "duct_side_c",
+      "duct_side_d",
+      "main"
+     ]
+    },
+    "shape": {
+     "enum": [
+      "round",
+      "rectangular"
+     ]
+    },
+    "type": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "description": "e.g. spigot with lip seal, spigot with bead EN 1506, flange, slip-clamp frame"
+    },
+    "nominal_size_mm": {
+     "$ref": "#/$defs/posnum"
+    },
+    "diameter_mm": {
+     "$ref": "#/$defs/posnum"
+    },
+    "width_mm": {
+     "$ref": "#/$defs/posnum"
+    },
+    "height_mm": {
+     "$ref": "#/$defs/posnum"
+    },
+    "count": {
+     "type": [
+      "integer",
+      "null"
+     ],
+     "minimum": 1
+    },
+    "end_type": {
+     "enum": [
+      "male_safe_gasket",
+      "female_plain",
+      "female_socket",
+      "flange_profile",
+      "saddle_on_duct",
+      "cut_out",
+      null
+     ],
+     "description": "Joint end: male_safe_gasket = spigot (Nippelmaß) with factory EPDM double-lip gasket; female_plain = plain spiral-duct end; female_socket = sleeve end (Muffenmaß); flange_profile = rectangular slip-on profile frame; saddle_on_duct = sits on a hole cut into a duct wall"
+    }
+   }
+  },
+  "flow_point": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "flow_m3h"
+   ],
+   "properties": {
+    "flow_m3h": {
+     "type": "number",
+     "minimum": 0
+    },
+    "flow_ls": {
+     "$ref": "#/$defs/num"
+    },
+    "dp_pa": {
+     "$ref": "#/$defs/num"
+    },
+    "dp_type": {
+     "enum": [
+      "total",
+      "static",
+      null
+     ]
+    },
+    "lwa_db": {
+     "$ref": "#/$defs/num"
+    },
+    "lwa_qualifier": {
+     "enum": [
+      "=",
+      "<",
+      ">",
+      "~",
+      null
+     ]
+    },
+    "lw_octave_db": {
+     "$ref": "#/$defs/octave"
+    },
+    "lpa_db": {
+     "$ref": "#/$defs/num"
+    },
+    "room_attenuation_db": {
+     "$ref": "#/$defs/num"
+    },
+    "condition": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   }
+  },
+  "source": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "url",
+    "title",
+    "accessed"
+   ],
+   "properties": {
+    "url": {
+     "type": "string",
+     "pattern": "^https?://"
+    },
+    "title": {
+     "type": "string",
+     "minLength": 3
+    },
+    "publisher": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "edition": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "description": "Document code / edition / date as printed"
+    },
+    "pages": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "accessed": {
+     "type": "string",
+     "format": "date",
+     "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "local_copy": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "description": "Path relative to library root of the cached text extract"
+    },
+    "official": {
+     "type": "boolean",
+     "description": "true if hosted by the manufacturer or its subsidiary"
+    }
+   }
+  },
+  "geometry_part": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "name",
+    "primitive",
+    "dims"
+   ],
+   "properties": {
+    "name": {
+     "type": "string"
+    },
+    "primitive": {
+     "enum": [
+      "box",
+      "cylinder",
+      "plate",
+      "torus_segment",
+      "frustum"
+     ]
+    },
+    "dims": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "length_mm": {
+       "$ref": "#/$defs/posnum"
+      },
+      "width_mm": {
+       "$ref": "#/$defs/posnum"
+      },
+      "height_mm": {
+       "$ref": "#/$defs/posnum"
+      },
+      "diameter_mm": {
+       "$ref": "#/$defs/posnum"
+      },
+      "angle_deg": {
+       "$ref": "#/$defs/num"
+      },
+      "radius_mm": {
+       "$ref": "#/$defs/posnum"
+      },
+      "diameter2_mm": {
+       "$ref": "#/$defs/posnum"
+      }
+     }
+    },
+    "offset_mm": {
+     "$ref": "#/$defs/vec3",
+     "description": "Position of the part's centre relative to the component origin"
+    },
+    "axis": {
+     "enum": [
+      "x",
+      "y",
+      "z",
+      "xy45",
+      null
+     ],
+     "description": "Cylinder axis"
+    }
+   }
+  },
+  "connection_point": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "id",
+    "role",
+    "position_mm",
+    "direction"
+   ],
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "role": {
+     "type": "string"
+    },
+    "position_mm": {
+     "$ref": "#/$defs/vec3"
+    },
+    "direction": {
+     "$ref": "#/$defs/vec3",
+     "description": "Unit vector pointing out of the component (flow away or into duct)"
+    },
+    "shape": {
+     "enum": [
+      "round",
+      "rectangular",
+      null
+     ]
+    },
+    "diameter_mm": {
+     "$ref": "#/$defs/posnum"
+    },
+    "width_mm": {
+     "$ref": "#/$defs/posnum"
+    },
+    "height_mm": {
+     "$ref": "#/$defs/posnum"
+    },
+    "end_type": {
+     "$ref": "#/$defs/connection/properties/end_type"
+    },
+    "nominal_size_mm": {
+     "$ref": "#/$defs/posnum"
+    },
+    "note": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   }
+  },
+  "path_segment": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "type"
+   ],
+   "properties": {
+    "type": {
+     "enum": [
+      "line",
+      "arc"
+     ]
+    },
+    "start_mm": {
+     "$ref": "#/$defs/vec3"
+    },
+    "end_mm": {
+     "$ref": "#/$defs/vec3"
+    },
+    "centre_mm": {
+     "$ref": "#/$defs/vec3"
+    },
+    "radius_mm": {
+     "$ref": "#/$defs/posnum"
+    },
+    "angle_deg": {
+     "$ref": "#/$defs/num"
+    },
+    "plane_normal": {
+     "$ref": "#/$defs/vec3"
+    }
+   }
+  },
+  "size_rule": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "side_from_mm": {
+     "$ref": "#/$defs/num"
+    },
+    "side_to_mm": {
+     "$ref": "#/$defs/num"
+    },
+    "value": {
+     "type": [
+      "number",
+      "string",
+      "null"
+     ]
+    },
+    "unit": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "condition": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "source_ref": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   }
+  },
+  "pressure_loss_digitised": {
+   "type": [
+    "object",
+    "null"
+   ],
+   "description": "Pressure loss read from a manufacturer diagram (vector digitisation). null = no manufacturer diagram/curve for this part.",
+   "additionalProperties": false,
+   "required": [
+    "method",
+    "source",
+    "quantity",
+    "reading_uncertainty_pct",
+    "cases",
+    "chart_refs"
+   ],
+   "properties": {
+    "method": {
+     "const": "digitised_from_diagram"
+    },
+    "source": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "document_url",
+      "local_copy",
+      "page",
+      "diagram_id",
+      "digitised_data",
+      "accessed"
+     ],
+     "properties": {
+      "document_url": {
+       "type": "string"
+      },
+      "local_copy": {
+       "type": "string"
+      },
+      "edition": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "page": {
+       "type": [
+        "integer",
+        "string"
+       ]
+      },
+      "diagram_id": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "figure": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "image": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "overlay_image": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "digitised_data": {
+       "type": "string"
+      },
+      "accessed": {
+       "type": "string"
+      }
+     }
+    },
+    "quantity": {
+     "type": "string"
+    },
+    "conditions": {
+     "type": "string"
+    },
+    "reading_uncertainty_pct": {
+     "type": "number",
+     "exclusiveMinimum": 0
+    },
+    "uncertainty_note": {
+     "type": "string"
+    },
+    "cases": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "case",
+       "points"
+      ],
+      "properties": {
+       "case": {
+        "type": "string",
+        "enum": [
+         "through",
+         "friction",
+         "d1_to_d2",
+         "d2_to_d1"
+        ]
+       },
+       "flow_path": {
+        "type": "string"
+       },
+       "x": {
+        "type": "string"
+       },
+       "y": {
+        "type": "string"
+       },
+       "curve_label": {},
+       "points": {
+        "type": "array",
+        "minItems": 2,
+        "items": {
+         "type": "object",
+         "additionalProperties": false,
+         "properties": {
+          "q_l_s": {
+           "type": "number"
+          },
+          "dp_pa": {
+           "type": "number"
+          },
+          "R_pa_per_m": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "q_l_s"
+         ]
+        }
+       },
+       "power_law": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "formula",
+         "k",
+         "n",
+         "q_range_l_s"
+        ],
+        "properties": {
+         "formula": {
+          "type": "string"
+         },
+         "k": {
+          "type": "number"
+         },
+         "n": {
+          "type": "number"
+         },
+         "q_range_l_s": {
+          "type": "array",
+          "items": {
+           "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2
+         },
+         "fit_max_residual_decades": {
+          "type": "number"
+         }
+        }
+       },
+       "zeta_derived": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "derived",
+         "formula",
+         "values"
+        ],
+        "properties": {
+         "derived": {
+          "const": true
+         },
+         "formula": {
+          "type": "string"
+         },
+         "reference_section": {
+          "type": "string"
+         },
+         "note": {
+          "type": "string"
+         },
+         "values": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "additionalProperties": false,
+           "properties": {
+            "q_l_s": {
+             "type": "number"
+            },
+            "v_m_s": {
+             "type": "number"
+            },
+            "zeta": {
+             "type": "number"
+            }
+           }
+          }
+         }
+        }
+       },
+       "velocity_check": {
+        "type": "string"
+       },
+       "source_diagram_id": {
+        "type": "string"
+       },
+       "source_page": {
+        "type": "integer"
+       },
+       "velocity_reference": {
+        "type": "string"
+       }
+      }
+     }
+    },
+    "chart_refs": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "diagram_id",
+       "page",
+       "image",
+       "reading_uncertainty_pct"
+      ],
+      "properties": {
+       "diagram_id": {
+        "type": "string"
+       },
+       "page": {
+        "type": "integer"
+       },
+       "flow_case": {
+        "type": "string"
+       },
+       "flow_path": {
+        "type": "string"
+       },
+       "x": {
+        "type": "string"
+       },
+       "curve_parameter": {
+        "type": "string"
+       },
+       "image": {
+        "type": "string"
+       },
+       "reading_uncertainty_pct": {
+        "type": "number"
+       }
+      }
+     }
+    },
+    "note": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   }
+  },
+  "generic_reference": {
+   "type": "object",
+   "additionalProperties": false,
+   "description": "Generic literature value (ASHRAE / SMACNA / VDI …), NEVER manufacturer data. Only allowed on parts whose duct.pressure_loss is null. Precedence: manufacturer data > generic_reference.",
+   "required": [
+    "label",
+    "source_quality",
+    "reference",
+    "accessed",
+    "applicability",
+    "method",
+    "applies_to",
+    "mapping_assumption"
+   ],
+   "allOf": [
+    {
+     "if": {
+      "properties": {
+       "source_quality": {
+        "const": "secondary_citation"
+       }
+      }
+     },
+     "then": {
+      "required": [
+       "secondary_document"
+      ]
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "source_quality": {
+        "const": "primary"
+       }
+      }
+     },
+     "then": {
+      "required": [
+       "document_accessed"
+      ]
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "method": {
+        "const": "derived"
+       }
+      }
+     },
+     "then": {
+      "required": [
+       "derived"
+      ]
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "method": {
+        "const": "table_value"
+       }
+      }
+     },
+     "then": {
+      "anyOf": [
+       {
+        "required": [
+         "zeta"
+        ]
+       },
+       {
+        "required": [
+         "cases"
+        ]
+       },
+       {
+        "required": [
+         "lookup"
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "properties": {
+    "label": {
+     "const": "generic_reference"
+    },
+    "source_quality": {
+     "enum": [
+      "primary",
+      "secondary_citation"
+     ]
+    },
+    "reference": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "publisher",
+      "title",
+      "edition",
+      "table_or_figure",
+      "page"
+     ],
+     "properties": {
+      "publisher": {
+       "enum": [
+        "ASHRAE",
+        "SMACNA",
+        "VDI",
+        "other"
+       ]
+      },
+      "title": {
+       "type": "string"
+      },
+      "edition": {
+       "type": "string"
+      },
+      "table_or_figure": {
+       "type": "string",
+       "minLength": 1
+      },
+      "fitting_code": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "page": {
+       "type": [
+        "integer",
+        "string"
+       ]
+      },
+      "original_source": {
+       "type": "string"
+      }
+     }
+    },
+    "document_accessed": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "url",
+      "local_copy",
+      "page"
+     ],
+     "properties": {
+      "url": {
+       "type": "string"
+      },
+      "local_copy": {
+       "type": "string"
+      },
+      "text_copy": {
+       "type": "string"
+      },
+      "page": {
+       "type": [
+        "integer",
+        "string"
+       ]
+      },
+      "excerpt": {
+       "type": "string"
+      }
+     }
+    },
+    "secondary_document": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "title",
+      "url",
+      "page",
+      "excerpt"
+     ],
+     "properties": {
+      "title": {
+       "type": "string"
+      },
+      "url": {
+       "type": "string"
+      },
+      "local_copy": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "page": {
+       "type": [
+        "integer",
+        "string"
+       ]
+      },
+      "excerpt": {
+       "type": "string",
+       "minLength": 1
+      }
+     }
+    },
+    "accessed": {
+     "type": "string",
+     "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "applicability": {
+     "type": "object",
+     "additionalProperties": false,
+     "minProperties": 1,
+     "properties": {
+      "r_d": {},
+      "r_W": {},
+      "R_W": {},
+      "table_r_d_range": {},
+      "angle_deg": {},
+      "aspect_ratio_H_W": {},
+      "area_ratio": {},
+      "flow_ratio": {},
+      "velocity_ratio": {},
+      "Re_range": {},
+      "velocity_range_m_s": {},
+      "d_range_mm": {},
+      "pieces": {},
+      "vanes": {},
+      "other": {}
+     }
+    },
+    "method": {
+     "enum": [
+      "table_value",
+      "derived"
+     ]
+    },
+    "table_ref": {
+     "type": "string",
+     "description": "key into router_duct_catalog.json → generic_reference.tables / sources/ashrae_phvac9_tables_transcribed.json"
+    },
+    "zeta": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "cases": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "object"
+     }
+    },
+    "zeta_reference_velocity": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "lookup": {
+     "type": "object",
+     "required": [
+      "table_ref",
+      "table_key",
+      "rule",
+      "interpolation"
+     ],
+     "description": "parametric (rectangular) fittings: the router resolves the value from the table"
+    },
+    "derived": {
+     "type": "object",
+     "required": [
+      "formula",
+      "inputs"
+     ],
+     "properties": {
+      "formula": {
+       "type": "string"
+      },
+      "inputs": {
+       "type": "object"
+      },
+      "interpolation": {
+       "type": "string"
+      },
+      "k_mm": {
+       "type": "number"
+      },
+      "k_source": {
+       "type": "string"
+      },
+      "viscosity_source": {
+       "type": "object"
+      },
+      "values": {
+       "type": "array"
+      },
+      "dh_rule": {
+       "type": "object"
+      },
+      "check_values": {
+       "type": "object"
+      },
+      "missing_cases": {}
+     }
+    },
+    "applies_to": {
+     "type": "object",
+     "additionalProperties": false,
+     "minProperties": 1,
+     "properties": {
+      "shape": {
+       "enum": [
+        "round",
+        "rectangular"
+       ]
+      },
+      "fitting_types": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "component_ids": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "parameter_condition": {
+       "type": "string"
+      }
+     }
+    },
+    "mapping_assumption": {
+     "type": "string",
+     "minLength": 10
+    },
+    "uncertainty_note": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "note": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "active": {
+     "type": "boolean",
+     "description": "true if this entry is the generic value to use under conventions.precedence (manufacturer data still wins). false = kept alternative, not used. When several entries from the same active publisher apply to different parameter conditions (e.g. vanes / flow direction), each of those is active=true."
+    }
+   }
+  }
+ },
+ "properties": {
+  "id": {
+   "type": "string",
+   "pattern": "^[a-z0-9][a-z0-9._-]*$"
+  },
+  "category": {
+   "enum": [
+    "air_terminal",
+    "fire_damper",
+    "air_handling_unit",
+    "vav_controller",
+    "duct_silencer",
+    "fan",
+    "duct_segment_round",
+    "duct_segment_rect",
+    "duct_fitting"
+   ]
+  },
+  "ifc_entity": {
+   "enum": [
+    "IfcAirTerminal",
+    "IfcDamper",
+    "IfcUnitaryEquipment",
+    "IfcAirTerminalBox",
+    "IfcDuctSilencer",
+    "IfcFan",
+    "IfcDuctSegment",
+    "IfcDuctFitting"
+   ]
+  },
+  "ifc_predefined_type": {
+   "type": "string",
+   "pattern": "^[A-Z_]+$"
+  },
+  "manufacturer": {
+   "type": "string"
+  },
+  "series": {
+   "type": "string"
+  },
+  "model": {
+   "type": "string",
+   "description": "Variant designation / order code fragment as in the source"
+  },
+  "nominal_size": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "description": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "connections": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/connection"
+   }
+  },
+  "dimensions": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "length_mm": {
+     "$ref": "#/$defs/posnum"
+    },
+    "width_mm": {
+     "$ref": "#/$defs/posnum"
+    },
+    "height_mm": {
+     "$ref": "#/$defs/posnum"
+    },
+    "diameter_mm": {
+     "$ref": "#/$defs/posnum"
+    },
+    "extra": {
+     "type": "object",
+     "description": "Further labelled dimensions exactly as named in the source (mm)",
+     "additionalProperties": {
+      "$ref": "#/$defs/num"
+     }
+    },
+    "note": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   }
+  },
+  "weight_kg": {
+   "$ref": "#/$defs/posnum"
+  },
+  "weight_kg_range": {
+   "type": [
+    "array",
+    "null"
+   ],
+   "items": {
+    "type": "number"
+   },
+   "minItems": 2,
+   "maxItems": 2
+  },
+  "weight_note": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "airflow": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "min_m3h": {
+     "$ref": "#/$defs/posnum"
+    },
+    "max_m3h": {
+     "$ref": "#/$defs/posnum"
+    },
+    "nominal_m3h": {
+     "$ref": "#/$defs/posnum"
+    },
+    "condition": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   }
+  },
+  "free_area_m2": {
+   "$ref": "#/$defs/posnum"
+  },
+  "free_area_note": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "pressure_drop": {
+   "type": [
+    "object",
+    "null"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "zeta": {
+     "$ref": "#/$defs/num"
+    },
+    "zeta_reference_area_m2": {
+     "$ref": "#/$defs/posnum"
+    },
+    "points": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/flow_point"
+     }
+    },
+    "note": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   }
+  },
+  "sound": {
+   "type": [
+    "object",
+    "null"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "points": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/flow_point"
+     }
+    },
+    "insertion_loss_db": {
+     "$ref": "#/$defs/octave"
+    },
+    "note": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   }
+  },
+  "air_terminal": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "terminal_type": {
+     "enum": [
+      "swirl_diffuser",
+      "ceiling_diffuser",
+      "linear_slot_diffuser",
+      "grille",
+      "valve",
+      "nozzle"
+     ]
+    },
+    "air_function": {
+     "enum": [
+      "supply",
+      "extract",
+      "supply_or_extract"
+     ]
+    },
+    "face_shape": {
+     "enum": [
+      "square",
+      "round",
+      "rectangular"
+     ]
+    },
+    "face_size_mm": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "ceiling_panel_mm": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "plenum_box": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "number_of_blades": {
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "supply_temperature_difference_k": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "throw_m": {
+     "$ref": "#/$defs/num"
+    },
+    "throw_note": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   }
+  },
+  "fire_damper": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "classification": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "description": "EN 13501-3 class as declared, e.g. EI 120 (ve ho i<->o) S"
+    },
+    "penetrated_elements": {
+     "type": "array",
+     "items": {
+      "enum": [
+       "solid_wall",
+       "solid_slab",
+       "lightweight_partition",
+       "shaft_wall",
+       "timber_wall",
+       "timber_slab",
+       "fire_wall"
+      ]
+     }
+    },
+    "product_standard": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "test_standard": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "dop_reference": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "national_approvals": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "release_temperature_c": {
+     "type": "array",
+     "items": {
+      "type": "number"
+     }
+    },
+    "actuation": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "description": "fusible link / spring-return actuator etc. for THIS variant"
+    },
+    "actuator_options": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "inspection_access": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "installation_opening_mm": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "additionalProperties": {
+      "$ref": "#/$defs/num"
+     }
+    },
+    "leakage_class": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "max_velocity_ms": {
+     "$ref": "#/$defs/num"
+    },
+    "max_differential_pressure_pa": {
+     "$ref": "#/$defs/num"
+    }
+   }
+  },
+  "air_handling_unit": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "supply_airflow_m3h": {
+     "type": [
+      "array",
+      "null"
+     ],
+     "items": {
+      "type": "number"
+     },
+     "minItems": 2,
+     "maxItems": 2
+    },
+    "extract_airflow_m3h": {
+     "type": [
+      "array",
+      "null"
+     ],
+     "items": {
+      "type": "number"
+     },
+     "minItems": 2,
+     "maxItems": 2
+    },
+    "external_pressure_pa": {
+     "$ref": "#/$defs/num"
+    },
+    "sfp_kw_per_m3s": {
+     "$ref": "#/$defs/num"
+    },
+    "heat_recovery_type": {
+     "enum": [
+      "rotary",
+      "plate_crossflow",
+      "plate_counterflow",
+      "run_around_coil",
+      "heat_pump",
+      "none",
+      "configurable",
+      null
+     ]
+    },
+    "footprint_mm": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "length_mm": {
+       "$ref": "#/$defs/num"
+      },
+      "width_mm": {
+       "$ref": "#/$defs/num"
+      }
+     }
+    },
+    "service_clearance_mm": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "additionalProperties": {
+      "$ref": "#/$defs/num"
+     }
+    },
+    "casing_variant": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "configurable_length": {
+     "type": "boolean"
+    },
+    "extra": {
+     "type": "object"
+    }
+   }
+  },
+  "vav_controller": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "nominal_flow_range_m3h": {
+     "type": [
+      "array",
+      "null"
+     ],
+     "items": {
+      "type": "number"
+     },
+     "minItems": 2,
+     "maxItems": 2
+    },
+    "control_component": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "control_mode": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "measuring_principle": {
+     "enum": [
+      "dynamic",
+      "static",
+      null
+     ]
+    },
+    "dp_min_points": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/flow_point"
+     }
+    },
+    "max_differential_pressure_pa": {
+     "$ref": "#/$defs/num"
+    },
+    "accuracy_points": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "flow_m3h": {
+        "type": "number"
+       },
+       "accuracy_pct": {
+        "type": "number"
+       }
+      },
+      "required": [
+       "flow_m3h",
+       "accuracy_pct"
+      ],
+      "additionalProperties": false
+     }
+    }
+   }
+  },
+  "duct_silencer": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "silencer_type": {
+     "enum": [
+      "round",
+      "rectangular_splitter",
+      "flexible"
+     ]
+    },
+    "length_mm": {
+     "$ref": "#/$defs/posnum"
+    },
+    "lining_thickness_mm": {
+     "$ref": "#/$defs/posnum"
+    },
+    "insertion_loss_standard": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "max_operating_pressure_pa": {
+     "$ref": "#/$defs/num"
+    }
+   }
+  },
+  "fan": {
+   "type": "object"
+  },
+  "geometry": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "primitive",
+    "parts",
+    "connection_points"
+   ],
+   "properties": {
+    "primitive": {
+     "enum": [
+      "box",
+      "cylinder",
+      "plate",
+      "composite",
+      "sweep"
+     ]
+    },
+    "origin": {
+     "type": "string",
+     "description": "Where (0,0,0) is; axes: x length/flow, y width, z up"
+    },
+    "parts": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/geometry_part"
+     },
+     "minItems": 1
+    },
+    "connection_points": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/connection_point"
+     }
+    },
+    "approximate": {
+     "type": "boolean"
+    },
+    "note": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "sweep": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "additionalProperties": false,
+     "description": "Router/rendering sweep: profile swept along the centre-line path (straight or arc).",
+     "properties": {
+      "profile": {
+       "enum": [
+        "circle",
+        "rectangle"
+       ]
+      },
+      "diameter_mm": {
+       "$ref": "#/$defs/posnum"
+      },
+      "width_mm": {
+       "$ref": "#/$defs/posnum"
+      },
+      "height_mm": {
+       "$ref": "#/$defs/posnum"
+      },
+      "parametric": {
+       "type": "boolean",
+       "description": "true = dimensions come from duct.parametric at instantiation"
+      },
+      "path": {
+       "type": "array",
+       "items": {
+        "$ref": "#/$defs/path_segment"
+       }
+      }
+     }
+    }
+   }
+  },
+  "derived_values": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "field",
+     "formula"
+    ],
+    "properties": {
+     "field": {
+      "type": "string"
+     },
+     "formula": {
+      "type": "string"
+     },
+     "inputs": {
+      "type": [
+       "string",
+       "null"
+      ]
+     }
+    }
+   }
+  },
+  "data_gaps": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   },
+   "description": "Fields that exist in the schema but are not published in the source"
+  },
+  "notes": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   }
+  },
+  "sources": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/source"
+   },
+   "minItems": 1
+  },
+  "duct": {
+   "type": "object",
+   "additionalProperties": false,
+   "description": "Router-facing block for duct segments and fittings. Router may only instantiate what is listed here.",
+   "required": [
+    "family_id",
+    "shape"
+   ],
+   "properties": {
+    "family_id": {
+     "type": "string",
+     "description": "Groups all parts that join with each other (same connection system)"
+    },
+    "system": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "description": "Manufacturer joining system, e.g. Lindab Safe"
+    },
+    "shape": {
+     "enum": [
+      "round",
+      "rectangular"
+     ]
+    },
+    "fitting_type": {
+     "enum": [
+      "straight",
+      "bend",
+      "bend_short",
+      "tee",
+      "tee_45",
+      "saddle",
+      "reducer",
+      "reducer_eccentric",
+      "end_cap",
+      "nipple",
+      "coupling",
+      "offset",
+      "transition",
+      "transition_rect_round",
+      "take_off",
+      "take_off_round",
+      "branch_y",
+      "bend_transition",
+      "combination",
+      "cut_out",
+      "cut_out_round",
+      null
+     ]
+    },
+    "construction": {
+     "enum": [
+      "spiral_seam",
+      "pressed",
+      "segmented",
+      "pressed_halves",
+      "built_from_saddle",
+      "hand_built",
+      "folded_parametric",
+      null
+     ]
+    },
+    "angle_deg": {
+     "$ref": "#/$defs/num"
+    },
+    "d1_mm": {
+     "$ref": "#/$defs/posnum"
+    },
+    "d2_mm": {
+     "$ref": "#/$defs/posnum"
+    },
+    "d3_mm": {
+     "$ref": "#/$defs/posnum"
+    },
+    "centreline_radius_mm": {
+     "$ref": "#/$defs/posnum"
+    },
+    "radius_ratio_note": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "description": "e.g. 'rm ≈ 1·d1' as printed"
+    },
+    "install_length_mm": {
+     "$ref": "#/$defs/posnum",
+     "description": "l as printed (bend: intersection of centre lines to pipe end/stop bead)"
+    },
+    "branch_length_mm": {
+     "$ref": "#/$defs/posnum"
+    },
+    "wall_thickness_mm": {
+     "$ref": "#/$defs/posnum"
+    },
+    "wall_thickness_alternatives": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "value_mm": {
+        "type": "number"
+       },
+       "market": {
+        "type": "string"
+       },
+       "source_url": {
+        "type": "string"
+       }
+      }
+     }
+    },
+    "standard_lengths_mm": {
+     "type": "array",
+     "items": {
+      "type": "number"
+     }
+    },
+    "cut_to_length": {
+     "type": [
+      "boolean",
+      "null"
+     ]
+    },
+    "airtightness_class": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "description": "EN 12237 (round) / EN 1507 (rect) class as declared"
+    },
+    "pressure_range_pa": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "positive": {
+       "$ref": "#/$defs/num"
+      },
+      "negative": {
+       "$ref": "#/$defs/num"
+      },
+      "condition": {
+       "type": [
+        "string",
+        "null"
+       ]
+      }
+     }
+    },
+    "connection_system": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "click_available": {
+     "type": [
+      "boolean",
+      "null"
+     ]
+    },
+    "joining_rule": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "zeta": {
+     "$ref": "#/$defs/num"
+    },
+    "zeta_note": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "catalogue_marks": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "description": "footnote marks printed next to the size, with meaning"
+    },
+    "parametric": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "additionalProperties": false,
+     "description": "For made-to-order rectangular parts",
+     "properties": {
+      "allowed_side_lengths_mm": {
+       "type": "array",
+       "items": {
+        "type": "number"
+       }
+      },
+      "intermediate_sizes_allowed": {
+       "type": [
+        "boolean",
+        "null"
+       ]
+      },
+      "intermediate_size_rule": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "side_min_mm": {
+       "$ref": "#/$defs/num"
+      },
+      "side_max_mm": {
+       "$ref": "#/$defs/num"
+      },
+      "side_max_special_mm": {
+       "$ref": "#/$defs/num"
+      },
+      "sheet_thickness_rules": {
+       "type": "array",
+       "items": {
+        "$ref": "#/$defs/size_rule"
+       }
+      },
+      "frame_rules": {
+       "type": "array",
+       "items": {
+        "$ref": "#/$defs/size_rule"
+       }
+      },
+      "min_inner_radius_mm": {
+       "$ref": "#/$defs/num"
+      },
+      "min_straight_extension_mm": {
+       "type": [
+        "object",
+        "null"
+       ]
+      },
+      "turning_vane_rules": {
+       "type": "array",
+       "items": {
+        "$ref": "#/$defs/size_rule"
+       }
+      },
+      "max_length_mm": {
+       "$ref": "#/$defs/num"
+      },
+      "parameters": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "name"
+        ],
+        "properties": {
+         "name": {
+          "type": "string"
+         },
+         "meaning": {
+          "type": [
+           "string",
+           "null"
+          ]
+         },
+         "interpreted": {
+          "type": "boolean",
+          "description": "true = meaning read from drawing by us, not printed text"
+         }
+        }
+       }
+      },
+      "connection_planes": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "tolerances": {
+       "type": [
+        "object",
+        "null"
+       ]
+      }
+     }
+    },
+    "pressure_loss": {
+     "$ref": "#/$defs/pressure_loss_digitised"
+    },
+    "generic_reference": {
+     "type": [
+      "array",
+      "null"
+     ],
+     "minItems": 1,
+     "items": {
+      "$ref": "#/$defs/generic_reference"
+     },
+     "description": "Separate, labelled generic literature values (ASHRAE/SMACNA now, VDI supported) – never manufacturer data, never in zeta/pressure_loss. null = none (reason in data_gaps)."
+    }
+   }
+  }
+ },
+ "allOf": [
+  {
+   "if": {
+    "properties": {
+     "category": {
+      "const": "air_terminal"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "ifc_entity": {
+      "const": "IfcAirTerminal"
+     }
+    },
+    "required": [
+     "air_terminal"
+    ]
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "category": {
+      "const": "fire_damper"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "ifc_entity": {
+      "const": "IfcDamper"
+     },
+     "ifc_predefined_type": {
+      "const": "FIREDAMPER"
+     }
+    },
+    "required": [
+     "fire_damper"
+    ]
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "category": {
+      "const": "air_handling_unit"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "ifc_entity": {
+      "const": "IfcUnitaryEquipment"
+     },
+     "ifc_predefined_type": {
+      "const": "AIRHANDLER"
+     }
+    },
+    "required": [
+     "air_handling_unit"
+    ]
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "category": {
+      "const": "vav_controller"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "ifc_entity": {
+      "enum": [
+       "IfcAirTerminalBox",
+       "IfcDamper"
+      ]
+     }
+    },
+    "required": [
+     "vav_controller"
+    ]
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "category": {
+      "const": "duct_silencer"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "ifc_entity": {
+      "const": "IfcDuctSilencer"
+     }
+    },
+    "required": [
+     "duct_silencer"
+    ]
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "category": {
+      "enum": [
+       "duct_segment_round",
+       "duct_segment_rect"
+      ]
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "ifc_entity": {
+      "const": "IfcDuctSegment"
+     },
+     "ifc_predefined_type": {
+      "const": "RIGIDSEGMENT"
+     }
+    },
+    "required": [
+     "duct",
+     "geometry"
+    ]
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "category": {
+      "const": "duct_fitting"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "ifc_entity": {
+      "const": "IfcDuctFitting"
+     },
+     "ifc_predefined_type": {
+      "enum": [
+       "BEND",
+       "CONNECTOR",
+       "ENTRY",
+       "EXIT",
+       "JUNCTION",
+       "OBSTRUCTION",
+       "TRANSITION",
+       "USERDEFINED"
+      ]
+     }
+    },
+    "required": [
+     "duct"
+    ]
+   }
+  }
+ ]
+}

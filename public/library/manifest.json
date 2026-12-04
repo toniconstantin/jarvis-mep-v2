@@ -1,0 +1,37 @@
+{
+ "version": "0.1",
+ "built": "2026-12-04",
+ "files": [
+  {
+   "file": "equipment.json",
+   "groups": [
+    "air_terminal",
+    "fire_damper",
+    "vav_controller",
+    "duct_silencer",
+    "air_handling_unit"
+   ],
+   "count": 183,
+   "lazy": false
+  },
+  {
+   "file": "ducts.json",
+   "groups": [
+    "duct_segment_round",
+    "duct_segment_rect",
+    "duct_fitting"
+   ],
+   "count": 57,
+   "lazy": false
+  },
+  {
+   "file": "fittings-lindab-safe.json",
+   "groups": [
+    "duct_fitting"
+   ],
+   "count": 1857,
+   "lazy": true
+  }
+ ],
+ "sources": "Manufacturer data sheets plus literature fallbacks in duct.generic_reference (VDI 3803-6 Entwurf 2023-07 primary, ASHRAE PHVAC9 secondary). Every entry keeps sources[] (url, title, edition, accessed, official). null = not published."
+}

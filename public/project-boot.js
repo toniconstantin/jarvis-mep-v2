@@ -187,6 +187,9 @@
     p.schema = SCHEMA;
     c.schema = SCHEMA;
     if (!p.gewerk) p.gewerk = "ventilation";
+    if (!p.library || typeof p.library !== "object" || Array.isArray(p.library)) p.library = { userEntries: [], libVersion: "0.1" };
+    if (!Array.isArray(p.library.userEntries)) p.library.userEntries = [];
+    if (!p.library.libVersion) p.library.libVersion = "0.1";
     return { project: p, migrated: migrated && !modern, from: migrated && !modern ? (from || "v1.0") : null, stepKey: c.stepKey, num: c.step };
   }
   function counts(p) {

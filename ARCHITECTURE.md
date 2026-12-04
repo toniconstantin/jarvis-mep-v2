@@ -32,6 +32,14 @@
 | public/wheel.js | 43 KB | radial wheel, panel visibility | wheel |
 | public/status-hud.js | 12 KB | bottom HUD | phase chip |
 | public/scope.js | 20 KB | scope, open items | `bootScope` |
+| public/library/manifest.json | 1 KB | component library index | `lazy` |
+| public/library/schema.json | 39 KB | component JSON Schema | `jarvis-library` |
+| public/library/equipment.json | 507 KB | terminals, dampers, VAV, silencers, AHU | `components` |
+| public/library/ducts.json | 566 KB | round and rectangular duct, fittings index | `generic_reference` |
+| public/library/fittings-lindab-safe.json | 10.5 MB | Lindab Safe fittings, loaded on demand | `duct_fitting` |
+| public/library.js | 44 KB | library loader, query, validate, checks | `JarvisLib` |
+| public/library-ui.js | 54 KB | Components browser, pick, import | `JarvisLibUI` |
+| public/css/library.css | 3 KB | library browser layout | `libapp` |
 | public/rank-core.js | 13 KB | ranker core | rank |
 | public/route-rank.js | 18 KB | route ranker | rank |
 | public/routing/boot.js | 1 KB | routing module boot | boot |
