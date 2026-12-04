@@ -300,7 +300,7 @@
         const flex = !!s.flex;
         const duty = flex ? "Flexible" : s.duty === "main" ? "Main line" : s.duty === "branch" ? "Branch" : terminalish(nodes, s) ? "Terminal / Diffuser" : "Distribution";
         const level = flex ? "flex" : s.duty === "main" ? "main" : (s.duty === "branch" || terminalish(nodes, s)) ? "branch" : "dist";
-        out.push({ kind: "seg", id, storey: st, pts: [[a.x, a.y], [b.x, b.y]], name: duty, calc: info, a: s.a, b: s.b, level: level, flex: flex, duty: s.duty || "", routeId: s.routeId || "", manual: !s.routeId });
+        out.push({ kind: "seg", id, storey: st, pts: [[a.x, a.y], [b.x, b.y]], name: duty, calc: info, a: s.a, b: s.b, level: level, flex: flex, duty: s.duty || "", routeId: s.routeId || "", manual: s.origin ? s.origin === "engineer" : !s.routeId });
       }
     }
     return out;
@@ -377,12 +377,18 @@
       let minD = Infinity;
       const ws = walls(st);
       for (let i = 1; i < pts.length; i++) {
-        const len = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+        const len = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]) || 1e-6;
+        const duct = Math.atan2(pts[i][1] - pts[i - 1][1], pts[i][0] - pts[i - 1][0]);
         const n = Math.max(1, Math.ceil(len / 0.4));
         for (let k = 0; k <= n; k++) {
           const x = pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * k / n;
           const y = pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * k / n;
           for (const w of ws) {
+            const wang = Math.atan2(w.y2 - w.y1, w.x2 - w.x1);
+            let dlt = Math.abs(duct - wang);
+            if (dlt > Math.PI) dlt = 2 * Math.PI - dlt;
+            if (dlt > Math.PI / 2) dlt = Math.PI - dlt;
+            if (dlt > 20 * Math.PI / 180) continue;
             const d = distPointSeg(x, y, w.x1, w.y1, w.x2, w.y2);
             if (d > 0.02 && d < minD) minD = d;
           }
@@ -429,9 +435,12 @@
       }
       if (cross > 2) bad.push("Fire crossings");
     }
-    if (on("vel", list) && obj.calc && obj.calc.Q > 50 && obj.calc.v != null) {
-      const v = +p("vel", "v", list) || 5, tol = +p("vel", "tol", list) || 0;
-      if (Math.abs(obj.calc.v - v) > tol + 0.05) bad.push("Target velocity");
+    if (on("vel", list) && !obj.flex && obj.calc && obj.calc.Q > 50 && obj.calc.v != null) {
+      let lim = 6;
+      try {
+        if (window.__kcVelLimit) lim = +window.__kcVelLimit({ duty: obj.level === "main" ? "main" : obj.level === "branch" || obj.level === "flex" ? "branch" : "dist", flex: obj.flex }) || lim;
+      } catch (e) { /* library */ }
+      if (+obj.calc.v > lim + 0.05) bad.push("Target velocity");
     }
     if (on("trades", list)) {
       const zones = (concept().rules && concept().rules.keepOut) || [];
@@ -853,7 +862,8 @@
         inner += `<div class="rrrun${on}" data-rr="pick" data-key="${esc(key)}" data-kind="${esc(run.kind)}" data-id="${esc(run.id)}" data-ids="${esc(run.ids.join(","))}" data-st="${esc(run.storey)}" data-x="${run.x}" data-y="${run.y}" data-rule="${esc(name)}" data-msg="${esc(run.msg)}"><span>${esc(run.storey)} ${esc(run.name)}</span><span>${run.ids.length}</span></div>`;
         if (sel === key) {
           const fixAct = run.kind === "seg" && rows.some((r) => r.obj && r.obj.manual) ? "ductfix" : "fix";
-          inner += `<div class="kcdet"><div class="muted small">${esc(name)} · ${esc(run.msg)}</div><div class="pbtns"><button type="button" data-rr="${fixAct}" data-kind="${esc(run.kind)}" data-id="${esc(run.id)}" data-st="${esc(run.storey)}">Fix</button></div></div>`;
+          const fixLabel = (name === "Align" || name === "Clearance") && fixAct !== "ductfix" ? "Reroute" : "Fix";
+          inner += `<div class="kcdet"><div class="muted small">${esc(name)} · ${esc(run.msg)}</div><div class="pbtns"><button type="button" data-rr="${fixAct}" data-kind="${esc(run.kind)}" data-id="${esc(run.id)}" data-st="${esc(run.storey)}">${fixLabel}</button></div></div>`;
         }
       }
       inner += `</details>`;

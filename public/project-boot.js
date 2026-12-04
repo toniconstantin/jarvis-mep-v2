@@ -100,7 +100,17 @@
     c.airQuantities = c.airQuantities || {};
     c.airQuantities.rules = c.airQuantities.rules || {};
     if (c.airQuantities.rules.officeSpecific == null && st.specFlow != null && +st.specFlow !== 3.3) c.airQuantities.rules.officeSpecific = +st.specFlow;
-    if (sz.vMax != null) st.vmax = +sz.vMax;
+    if (!c._velLib) {
+      c._velLib = 1;
+      c.rules.lib = c.rules.lib || {};
+      var oldMain = sz.vMax != null ? +sz.vMax : (c.routeV > 1 ? +c.routeV : (st.vmax > 0 ? +st.vmax : null));
+      if (oldMain != null && Math.abs(oldMain - 6) > 0.05 && c.rules.lib["VEL-001.v_max_ms"] == null) c.rules.lib["VEL-001.v_max_ms"] = oldMain;
+      var oldDist = sz.vStorey != null ? +sz.vStorey : null;
+      if (oldDist != null && Math.abs(oldDist - 4) > 0.05 && c.rules.lib["VEL-002.v_max_ms"] == null) c.rules.lib["VEL-002.v_max_ms"] = oldDist;
+    }
+    delete sz.vMax;
+    delete sz.vStorey;
+    delete c.routeV;
     if (sz.rMax != null) st.rmax = +sz.rMax;
     if (sz.ductH != null) st.ductH = +sz.ductH;
     if (sz.maxW != null) st.maxW = +sz.maxW;
@@ -108,6 +118,8 @@
     if (sz.zetaTee != null) st.zetaTee = +sz.zetaTee;
     if (sz.wallClear != null) st.wallClear = +sz.wallClear;
     if (c.airQuantities.rules.officeSpecific != null) st.specFlow = +c.airQuantities.rules.officeSpecific;
+    var specs = c.airQuantities.roomSpecs;
+    if (specs) for (var rk in specs) if (specs[rk]) delete specs[rk].req;
   }
   function looksP05c(c, n) {
     if (n === 8) return true;

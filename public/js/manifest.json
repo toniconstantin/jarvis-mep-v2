@@ -1,0 +1,364 @@
+[
+ {
+  "file": "js/01-vendor-fns-1.js",
+  "bytes": 90720,
+  "statements": 148,
+  "note": "outer function declarations (three.js, helpers, chat/tool schema)",
+  "functions": [
+   "_l",
+   "Ts",
+   "q0",
+   "l2",
+   "c2",
+   "Ku",
+   "u2",
+   "d2",
+   "h2",
+   "f2",
+   "p2",
+   "m2"
+  ]
+ },
+ {
+  "file": "js/02-vendor-fns-2.js",
+  "bytes": 108618,
+  "statements": 113,
+  "note": "outer function declarations (three.js, helpers, chat/tool schema)",
+  "functions": [
+   "fP",
+   "pP",
+   "xP",
+   "bP",
+   "ef",
+   "W0",
+   "Kb",
+   "_P",
+   "wP",
+   "MP",
+   "Yu",
+   "SP"
+  ]
+ },
+ {
+  "file": "js/03-vendor-fns-3.js",
+  "bytes": 15960,
+  "statements": 31,
+  "note": "outer function declarations (three.js, helpers, chat/tool schema)",
+  "functions": [
+   "jC",
+   "KC",
+   "p_",
+   "Qc",
+   "Sl",
+   "JC",
+   "m_",
+   "_a",
+   "_d",
+   "x_",
+   "etBase",
+   "isStairOrLift"
+  ]
+ },
+ {
+  "file": "js/04-app-model-fns.js",
+  "bytes": 16323,
+  "statements": 39,
+  "note": "app function declarations, original order",
+  "functions": [
+   "ovMap",
+   "Nn",
+   "Hd",
+   "Q",
+   "pv",
+   "mn",
+   "Ne",
+   "Vd",
+   "wu",
+   "Tw",
+   "kw",
+   "lI"
+  ]
+ },
+ {
+  "file": "js/05-app-network-checks-fns.js",
+  "bytes": 37579,
+  "statements": 33,
+  "note": "app function declarations, original order",
+  "functions": [
+   "Mu",
+   "Rw",
+   "qd",
+   "Pw",
+   "my",
+   "Zn",
+   "mI",
+   "Ya",
+   "tm",
+   "mr",
+   "kcMarkTouch",
+   "kcLen"
+  ]
+ },
+ {
+  "file": "js/06-app-editor-draw-fns.js",
+  "bytes": 27070,
+  "statements": 60,
+  "note": "app function declarations, original order",
+  "functions": [
+   "Oi",
+   "wv",
+   "ph",
+   "mh",
+   "$w",
+   "bI",
+   "jd",
+   "Na",
+   "I_",
+   "Mv",
+   "_I",
+   "Sv"
+  ]
+ },
+ {
+  "file": "js/07-app-project-io-fns.js",
+  "bytes": 14356,
+  "statements": 24,
+  "note": "app function declarations, original order",
+  "functions": [
+   "cpImportAsk",
+   "cpJumpMenu",
+   "kI",
+   "me",
+   "Yt",
+   "D_",
+   "jw",
+   "Pv",
+   "PI",
+   "ovCloseTransient",
+   "ovCloseOthers",
+   "ovOnGuide"
+  ]
+ },
+ {
+  "file": "js/08-app-air-shaft-fns.js",
+  "bytes": 57869,
+  "statements": 72,
+  "note": "app function declarations, original order",
+  "functions": [
+   "F_",
+   "Ip",
+   "U_",
+   "Ps",
+   "Kw",
+   "z_",
+   "Cv",
+   "Iv",
+   "LI",
+   "hp",
+   "ru",
+   "$I"
+  ]
+ },
+ {
+  "file": "js/09-app-move-overflow-fns.js",
+  "bytes": 54768,
+  "statements": 72,
+  "note": "app function declarations, original order",
+  "functions": [
+   "BI",
+   "HI",
+   "Zw",
+   "Ov",
+   "Dv",
+   "Fv",
+   "kd",
+   "GI",
+   "qI",
+   "jI",
+   "Js",
+   "Lo"
+  ]
+ },
+ {
+  "file": "js/10-app-chat-panel-fns.js",
+  "bytes": 75086,
+  "statements": 120,
+  "note": "app function declarations, original order",
+  "functions": [
+   "Xo",
+   "fs",
+   "uL",
+   "iM",
+   "rM",
+   "um",
+   "W_",
+   "dL",
+   "oM",
+   "Zd",
+   "hL",
+   "fL"
+  ]
+ },
+ {
+  "file": "js/11-app-terminals-ahu-fns.js",
+  "bytes": 118181,
+  "statements": 156,
+  "note": "app function declarations, original order",
+  "functions": [
+   "f3",
+   "p3",
+   "m3",
+   "ku",
+   "lo",
+   "DM",
+   "Np",
+   "Yv",
+   "v3",
+   "ii",
+   "x3",
+   "b3"
+  ]
+ },
+ {
+  "file": "js/12-app-rooms-categories-fns.js",
+  "bytes": 88430,
+  "statements": 180,
+  "note": "app function declarations, original order",
+  "functions": [
+   "uS",
+   "k$",
+   "R$",
+   "P$",
+   "C$",
+   "bm",
+   "dS",
+   "I$",
+   "L$",
+   "$$",
+   "O$",
+   "_m"
+  ]
+ },
+ {
+  "file": "js/13-app-air-calc-fns.js",
+  "bytes": 68703,
+  "statements": 120,
+  "note": "app function declarations, original order",
+  "functions": [
+   "airQP",
+   "airQA",
+   "airMsg",
+   "airSrc",
+   "airByKey",
+   "airSkip",
+   "airPersons",
+   "airEff",
+   "airDevOk",
+   "airTermSum",
+   "airMethodSupply",
+   "airOne"
+  ]
+ },
+ {
+  "file": "js/14-app-rules-library-fns.js",
+  "bytes": 10327,
+  "statements": 12,
+  "note": "app function declarations, original order",
+  "functions": [
+   "FD",
+   "aE",
+   "zs",
+   "ND",
+   "UD",
+   "lE",
+   "uE",
+   "hE",
+   "HD",
+   "Pd",
+   "VD",
+   "rtEngine"
+  ]
+ },
+ {
+  "file": "js/15-app-routing-fns.js",
+  "bytes": 48343,
+  "statements": 72,
+  "note": "app function declarations, original order",
+  "functions": [
+   "rtTargetIds",
+   "rtActiveRules",
+   "rtBuildInput",
+   "rtRun",
+   "rtFail",
+   "rtBusyBar",
+   "rtBar",
+   "rtBarRemove",
+   "rtLine",
+   "rtShow",
+   "rtPaintBar",
+   "rtGhost"
+  ]
+ },
+ {
+  "file": "js/16-app-findings-patches-fns.js",
+  "bytes": 36763,
+  "statements": 51,
+  "note": "app function declarations, original order",
+  "functions": [
+   "bulkRateDefaults",
+   "p05eStepKey",
+   "p05eRoutingStep",
+   "roomQuiet",
+   "ductFinish",
+   "trunkFinish",
+   "p05eSyncAliases",
+   "airFillOn",
+   "__airFillToggle",
+   "p05eStoreyNote",
+   "p05eRule",
+   "p05eStepFor"
+  ]
+ },
+ {
+  "file": "js/17-vendor-init-1.js",
+  "bytes": 583,
+  "statements": 9,
+  "note": "outer var statements, original order (one 389 KB statement cannot be cut)",
+  "functions": []
+ },
+ {
+  "file": "js/18-vendor-init-2.js",
+  "bytes": 388989,
+  "statements": 1,
+  "note": "outer var statements, original order (one 389 KB statement cannot be cut)",
+  "functions": []
+ },
+ {
+  "file": "js/19-vendor-init-3.js",
+  "bytes": 71640,
+  "statements": 13,
+  "note": "outer var statements, original order (one 389 KB statement cannot be cut)",
+  "functions": []
+ },
+ {
+  "file": "js/20-app-init-1.js",
+  "bytes": 89274,
+  "statements": 277,
+  "note": "app var/expression statements, original order (runs the old qD() body)",
+  "functions": []
+ },
+ {
+  "file": "js/21-app-init-2.js",
+  "bytes": 89957,
+  "statements": 98,
+  "note": "app var/expression statements, original order (runs the old qD() body)",
+  "functions": []
+ },
+ {
+  "file": "js/22-app-init-3.js",
+  "bytes": 56138,
+  "statements": 133,
+  "note": "app var/expression statements, original order (runs the old qD() body)",
+  "functions": []
+ }
+]

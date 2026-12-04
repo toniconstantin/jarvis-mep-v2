@@ -199,7 +199,7 @@
     const loadsMap = J().shaftLoads || {};
     const L = loadsMap[shaft.id] || {};
     const per = L.perStorey || {};
-    const vmax = (+ruleSz().vMax) || (+settings().vmax) || 5;
+    const vmax = window.__kcVelFor ? (+window.__kcVelFor("main") || 6) : 6;
     const list = shaft.storeys && shaft.storeys.length ? shaft.storeys : Object.keys(per);
     return list.map((st) => {
       const p = per[st] || { qSup: 0, qEta: 0 };
@@ -696,7 +696,7 @@ body.jopen.copen #checks,body.jopen.copen #legend{display:none!important}
         if (!s.per.length) return `<tr><td>${escapeHtml(s.name)}</td><td colspan="5" class="muted">no storeys on this shaft</td></tr>`;
         return s.per
           .map((p) => {
-            const hot = (p.util != null && p.util > 0.7) || p.vel > ((+ruleSz().vMax) || (+settings().vmax) || 5) + 0.05;
+            const hot = (p.util != null && p.util > 0.7) || p.vel > ((window.__kcVelFor ? +window.__kcVelFor("main") : 6) || 6) + 0.05;
             return `<tr class="${hot ? "hot" : ""}"><td>${escapeHtml(s.name)}</td><td>${p.st}</td><td>${n1(p.qSup)}</td><td>${n1(p.qEta)}</td><td>${n1(p.vel)}</td><td>${p.util == null ? "—" : Math.round(p.util * 100) + "%"}</td></tr>`;
           })
           .join("");

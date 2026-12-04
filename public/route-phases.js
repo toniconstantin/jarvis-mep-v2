@@ -32,14 +32,10 @@
     return id;
   }
   function velocity() {
-    const c = concept();
-    const v = c && +c.routeV;
-    if (v > 1 && v < 15) return v;
-    const sz = c && c.rules && c.rules.sz;
-    if (sz && +sz.vStorey > 0) return +sz.vStorey;
-    const p = project();
-    if (p && p.settings && +p.settings.vmax > 0) return +p.settings.vmax;
-    return 5.5;
+    if (window.__kcVelFor) {
+      try { const v = +window.__kcVelFor("dist"); if (v > 0) return v; } catch (e) { /* library */ }
+    }
+    return 4;
   }
   function allows() { return true; }
   function setPhase(id) {
@@ -67,10 +63,19 @@
     const ahu = (c.ahus || []).find((a) => a.id === shaft.ahuId);
     return (ahu && ahu.type) || "";
   }
+  function systemsOf(shaft, c) {
+    const air = (airOf(shaft, c) || "").toUpperCase().replace(/\s+/g, "");
+    if (!air) return [];
+    if (air === "SUP+ETA" || air === "BOTH" || (air.indexOf("SUP") >= 0 && air.indexOf("ETA") >= 0)) return ["SUP", "ETA"];
+    if (air === "ETA" || air.indexOf("EXTRACT") >= 0 || air.indexOf("ABL") >= 0) return ["ETA"];
+    if (air === "SUP" || air.indexOf("SUPPLY") >= 0 || air.indexOf("ZUL") >= 0) return ["SUP"];
+    if (air === "ODA" || air === "AUL") return ["ODA"];
+    if (air === "EHA" || air === "FOL") return ["EHA"];
+    return [];
+  }
   function sysOf(shaft, c) {
-    const air = (airOf(shaft, c) || "").toUpperCase();
-    if (air === "ETA" || air.indexOf("EXTRACT") >= 0 || air.indexOf("ABL") >= 0) return "ETA";
-    return "SUP";
+    const list = systemsOf(shaft, c);
+    return list[0] || "";
   }
   function usedShafts(c) {
     return (c.shafts || []).filter((s) => s && s.status !== "ignored");
@@ -170,10 +175,13 @@
     const ahu = (c.ahus || []).find((a) => a.id === shaft.ahuId);
     if (!ahu) return false;
     const st = ahu.storey;
-    const sys = sysOf(shaft, c);
-    const riser = riserNode(st, shaft.id, sys) || riserNode(st, shaft.id, null);
-    if (!riser) return false;
-    return connected(st, riser.id, (n) => n && n.kind === "source" && (!n.ahuId || n.ahuId === ahu.id));
+    const systems = systemsOf(shaft, c);
+    if (!systems.length) return false;
+    return systems.every((sys) => {
+      const riser = riserNode(st, shaft.id, sys);
+      if (!riser) return false;
+      return connected(st, riser.id, (n) => n && n.kind === "source" && n.sys === sys && (!n.ahuId || n.ahuId === ahu.id));
+    });
   }
   function distToNetwork(st, startId, x, y) {
     const S = segs(st), N = nodes(st);
@@ -351,15 +359,25 @@
   }
   function ensureSource(ahu, st, sys) {
     const b = bag(st);
+    let xy = null;
+    try { if (window.__ahuConnXY) xy = window.__ahuConnXY(ahu.id, sys); } catch (e) { xy = null; }
+    const x = xy && isFinite(+xy.x) ? +xy.x : +ahu.x;
+    const y = xy && isFinite(+xy.y) ? +xy.y : +ahu.y;
+    const tag = { ODA: "AUL", SUP: "ZUL", ETA: "ABL", EHA: "FOL" }[sys] || sys;
     for (const id in b.nodes) {
       const n = b.nodes[id];
-      if (n.kind === "source" && n.ahuId === ahu.id && n.sys === sys) return id;
+      if (n.kind === "source" && n.ahuId === ahu.id && n.sys === sys) {
+        n.x = x;
+        n.y = y;
+        n.conn = sys;
+        return id;
+      }
     }
     const id = takeId("N");
     b.nodes[id] = {
-      id: id, kind: "source", sys: sys, ahuId: ahu.id,
-      x: +ahu.x, y: +ahu.y,
-      name: (ahu.name || "AHU").split(" ").slice(0, 3).join(" "),
+      id: id, kind: "source", sys: sys, ahuId: ahu.id, conn: sys,
+      x: x, y: y,
+      name: ((ahu.name || "AHU").split(" ").slice(0, 3).join(" ")) + " " + tag,
     };
     return id;
   }
@@ -377,11 +395,12 @@
       if ((s.a === a && s.b === b) || (s.a === b && s.b === a)) return id;
     }
     const id = takeId("S");
-    const side = section(q || 1500);
+    const side = section(q || 1500, duty);
     S[id] = {
       id: id, a: a, b: b, sys: sys, duty: duty,
       w: side.w, h: side.h,
       wMm: Math.round(side.w * 1000), hMm: Math.round(side.h * 1000),
+      origin: "jarvis",
     };
     return id;
   }
@@ -437,8 +456,12 @@
     if (right && S[right] && seg.wMm) Object.assign(S[right], { w: seg.w, h: seg.h, wMm: seg.wMm, hMm: seg.hMm, duty: seg.duty });
     return nid;
   }
-  function section(q) {
-    const v = velocity();
+  function section(q, duty) {
+    let v = 4;
+    const kind = duty === "main" ? "main" : (duty === "branch" || duty === "terminal" || duty === "flex" ? duty : "dist");
+    if (window.__kcVelFor) {
+      try { const n = +window.__kcVelFor(kind); if (n > 0) v = n; } catch (e) { /* library */ }
+    }
     const p = project();
     const ductH = (p && p.settings && +p.settings.ductH) || 0.25;
     const area = Math.max(80, q) / 3600 / v;
@@ -448,11 +471,7 @@
     for (const s of steps) if (s >= w - 1e-6) { ws = s; break; }
     return { w: ws, h: ductH };
   }
-  function syncV() {
-    const c = concept();
-    const v = velocity();
-    if (c && !(+c.routeV > 1)) c.routeV = v;
-  }
+  function syncV() { /* velocity lives in the Library */ }
   function cleanPts(pts) {
     const out = [];
     for (const p of pts || []) {
@@ -761,11 +780,14 @@
     for (const s of steps) if (s >= m - 1e-6) return s;
     return steps[steps.length - 1];
   }
-  function sectionFor(q) {
-    const p = project();
-    const vRule = ruleNum("vel", "v", velocity());
-    const v = vRule == null ? velocity() : Math.max(2, vRule);
+  function sectionFor(q, duty) {
+    let v = 4;
+    const kind = duty === "main" ? "main" : (duty === "branch" || duty === "terminal" || duty === "flex" ? duty : "dist");
+    if (window.__kcVelFor) {
+      try { const n = +window.__kcVelFor(kind); if (n > 0) v = n; } catch (e) { /* library */ }
+    }
     const ratio = ruleNum("ratio", "ratio", 4) || 4;
+    const p = project();
     const ductH = (p && p.settings && +p.settings.ductH) || 0.25;
     const area = Math.max(40, q) / 3600 / v;
     let h = ductH;
@@ -789,7 +811,7 @@
     if (!s || s.flex || s.shape === "round") return null;
     const q = knownFlow(st, s, null);
     if (!(q > 20)) return null;
-    const side = sectionFor(q);
+    const side = sectionFor(q, s.duty || s.level || "dist");
     return { w: side.w, h: side.h, wMm: Math.round(side.w * 1000), hMm: Math.round(side.h * 1000) };
   }
   function sourceDist(b) {
@@ -872,10 +894,7 @@
         if (!a || !bn || a.kind === "terminal" || bn.kind === "terminal") return;
         const side = wantSize(st, s);
         if (!side) return;
-        if (sizeLocked(s)) {
-          if (mode === "up" && (s.wMm !== side.wMm || s.hMm !== side.hMm)) pendingResize.push({ st, id, w: side.w, h: side.h, wMm: side.wMm, hMm: side.hMm });
-          return;
-        }
+        if (sizeLocked(s)) return;
         if (mode === "edit" || !hasSize(s)) {
           if (write(s, side)) changed = true;
           return;
@@ -957,7 +976,8 @@
     if (!c || !p || !t || !t.pts || t.pts.length < 2) return;
     const shaft = (c.shafts || []).find((s) => s.id === t.shaftId) || null;
     const ahu = (c.ahus || []).find((a) => a.id === (t.ahuId || (shaft && shaft.ahuId))) || (c.ahus || [])[0] || null;
-    const sys = shaft ? sysOf(shaft, c) : "SUP";
+    const sys = t.sys || (shaft ? sysOf(shaft, c) : "");
+    if (!sys) return;
     const q = flowGuess(c, shaft);
     const st = t.storey || (ahu && ahu.storey);
     if (!st) return;
@@ -1040,34 +1060,37 @@
     const c = concept();
     const p = project();
     if (!c || !p) return;
+    if (c.realRoutes || migrate._done) {
+      migrate._done = true;
+      return;
+    }
     const trunks = (c.trunks || []).filter((t) => t && t.pts && t.pts.length > 1 && t.status !== "ignored");
     const hasConn = c.rconn && Object.keys(c.rconn).length;
     if (!trunks.length && !hasConn) {
-      if (!c.realRoutes) c.realRoutes = 1;
+      c.realRoutes = 1;
+      migrate._done = true;
       return;
     }
     migrating = true;
+    migrate._done = true;
     try {
       try { syncAhuVolumes(); } catch (e) { /* volumes stay until the next pass */ }
       if (!c.routePhase) c.routePhase = "setup";
-      if (!c.routeV) c.routeV = 5.5;
-      syncV();
-      // Concept lines are one network, not a second layer on top of real ducts.
-      // Convert them once. If real ducts are already there, drop the overlay only.
       c.routed = c.routed || {};
       const pending = trunks.filter((t) => !c.routed[t.id]);
-      if (pending.length && !segCount()) {
+      if (pending.length) {
         const ranked = pending.slice().sort((a, b) => {
           const ra = a.kind === "ahu-shaft" ? 0 : a.branch ? 2 : 1;
           const rb = b.kind === "ahu-shaft" ? 0 : b.branch ? 2 : 1;
           return ra - rb;
         });
+        let n = 0;
         for (const t of ranked) {
-          try { materializeTrunk(t); c.routed[t.id] = 1; } catch (e) { /* skip one */ }
+          try { materializeTrunk(t); c.routed[t.id] = 1; n++; } catch (e) { /* skip one */ }
         }
+        if (n && window.__kcToast) window.__kcToast(n + " main line" + (n === 1 ? "" : "s") + " converted to ducts");
       }
-      for (const t of trunks) c.routed[t.id] = 1;
-      c.trunks = [];
+      c.trunks = (c.trunks || []).filter((t) => t && !c.routed[t.id]);
       c.rconn = {};
       c.realRoutes = 1;
       gapCache = { sig: "", map: {} };
@@ -1301,25 +1324,13 @@
     else if (phase === "main") place = { label: "Distribution", sub: "Next", on: allows("dist"), go: () => J().setTool("duct"), active: tk === "duct" };
     else if (phase === "dist") place = { label: "Branch", sub: "Next", on: allows("branch"), go: () => J().setTool("duct"), active: tk === "duct" };
     else place = { label: "Terminal", sub: "Diffuser", on: true, go: () => J().setTool("terminal"), active: tk === "terminal" };
-    const suggestOn = allows("main") || allows("dist") || allows("branch");
     return [
       { id: "select", label: "Select", sub: "", on: true, go: () => J().setTool("select"), active: tk === "select" || tk === "" },
       { id: "draw", label: draw.label, sub: draw.sub, on: draw.on, go: draw.go, active: draw.active },
       { id: "place", label: place.label, sub: place.sub, on: place.on, go: place.go, active: place.active },
-      { id: "suggest", label: "Suggest", sub: "Preview", on: suggestOn, go: suggest, active: false },
       { id: "delete", label: "Delete", sub: "", on: true, go: () => J().deleteSelected(), active: tk === "delete" },
       { id: "props", label: "Properties", sub: "", on: true, go: () => {}, active: false },
     ];
-  }
-  function suggest() {
-    const phase = current();
-    let level = "main";
-    if (phase === "dist" || phase === "branch") level = "dist";
-    else if (phase === "main") level = "main";
-    else level = "main";
-    if (level === "main" && !allows("main")) return;
-    if (level === "dist" && !allows("dist") && !allows("branch")) return;
-    if (window.__rrSuggestRun) window.__rrSuggestRun(level, "review", J().activeSt);
   }
 
   function css() {
@@ -1370,6 +1381,45 @@
     try { gateSuggestions(); } catch (e) { /* suggestions still show */ }
   };
 
+  window.__kcRouteOutdoor = function (ahuId, paths, opts) {
+    opts = opts || {};
+    const c = concept();
+    const ahu = (c && c.ahus || []).find((a) => a.id === ahuId);
+    if (!ahu) return { ok: false };
+    const st = opts.storey || ahu.storey;
+    const apply = () => {
+      ["ODA", "EHA"].forEach((sys) => {
+        const pts = paths && paths[sys];
+        if (!pts || pts.length < 2) return;
+        const src = ensureSource(ahu, st, sys);
+        const N = nodes(st);
+        if (N[src]) { N[src].conn = sys; N[src].outdoor = 1; }
+        let prev = src;
+        const q = sys === "ODA" ? (+ahu.qSup || +ahu.qEta || 0) : (+ahu.qEta || +ahu.qSup || 0);
+        for (let i = 1; i < pts.length; i++) {
+          const last = i === pts.length - 1;
+          let id;
+          if (last) {
+            id = takeId("N");
+            N[id] = {
+              id: id, kind: "terminal", sys: sys, x: +pts[i][0], y: +pts[i][1],
+              role: sys === "ODA" ? "intake" : "exhaust", onFacade: 1, outdoor: 1,
+              name: sys === "ODA" ? "Intake" : "Exhaust",
+            };
+          } else id = addJoint(st, pts[i][0], pts[i][1], sys, "main");
+          const sid = addSeg(st, prev, id, sys, "main", q);
+          const seg = sid && segs(st)[sid];
+          if (seg) { seg.outdoor = 1; seg.qFix = q; seg.origin = "jarvis"; }
+          prev = id;
+        }
+      });
+    };
+    if (window.__kcCommit) window.__kcCommit(apply);
+    else if (window.jarvisMutate) window.jarvisMutate(apply);
+    else apply();
+    return { ok: true };
+  };
+
   window.__routePhaseCommit = commit;
   window.__routePhase = {
     current: current,
@@ -1378,7 +1428,6 @@
     allows: allows,
     gaps: gaps,
     wheel: wheel,
-    suggest: suggest,
     velocity: velocity,
   };
   window.__routePhasePaint = paint;
@@ -1411,16 +1460,7 @@
   document.addEventListener("change", (ev) => {
     const t = ev.target;
     if (!t) return;
-    if (t.id === "route-v") {
-      const c = concept();
-      const v = Math.min(12, Math.max(2, +t.value || 5.5));
-      const apply = () => { if (c) c.routeV = v; };
-      if (window.jarvisMutate) window.jarvisMutate(apply); else apply();
-      const chip = document.getElementById("phasehost");
-      if (chip) delete chip.dataset.sig;
-      paint();
-      return;
-    }
+    if (t.id === "route-v") return;
     if (t.dataset && (t.dataset.ahu || t.dataset.air || t.dataset.qsup || t.dataset.qeta)) onAssignChange(t);
   });
 

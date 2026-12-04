@@ -405,6 +405,15 @@
     try { prev && prev(); } catch (e) { /* hud */ }
     try { stamp(); dimRooms(); } catch (e) { /* scope */ }
   };
-  if (document.readyState === "complete" || document.readyState === "interactive") setTimeout(() => { try { ensure(); stamp(); } catch (e) { /* load */ } }, 400);
-  else document.addEventListener("DOMContentLoaded", () => setTimeout(() => { try { ensure(); stamp(); } catch (e) { /* load */ } }, 400));
+  if (document.readyState === "complete" || document.readyState === "interactive") setTimeout(bootScope, 400);
+  else document.addEventListener("DOMContentLoaded", () => setTimeout(bootScope, 400));
+  function bootScope() {
+    try { ensure(); stamp(); } catch (e) { /* load */ }
+    try {
+      const j = J();
+      if (!j || !j.STOREY_ORDER || !j.setStorey) return;
+      const on = j.STOREY_ORDER.filter((st) => storeyOn(st));
+      if (on.length && on.indexOf(j.activeSt) < 0) j.setStorey(on[0]);
+    } catch (e) { /* first storey */ }
+  }
 })();

@@ -176,20 +176,6 @@ body.wheel-on #top .brand{cursor:grab}
     const el = document.querySelector(q);
     if (el) el.click();
   }
-  function suggest() {
-    if (window.__routePhase && window.__routePhase.suggest) {
-      window.__routePhase.suggest();
-      return;
-    }
-    const n = step();
-    if (n >= 4) {
-      const b = document.querySelector("#toolbar [data-a=v10sg]");
-      if (b) { b.click(); return; }
-      if (window.__rrSuggestRun) window.__rrSuggestRun(n >= 5 ? "dist" : "main", "review", n >= 5 ? J().activeSt : null);
-      return;
-    }
-    clickSel("#p-sug");
-  }
   function showPanel(id, display) {
     const el = document.getElementById(id);
     state.closed[id] = false;
@@ -277,13 +263,6 @@ body.wheel-on #top .brand{cursor:grab}
     else if (b && el && el.classList.contains("on")) b.click();
     save();
   }
-  function openSettings() {
-    const el = document.getElementById("settings");
-    if (el) el.classList.remove("w-user-closed");
-    state.closed.settings = false;
-    clickSel("#setbtn");
-    save();
-  }
   function delAct() {
     const j = J();
     if (!j) return;
@@ -321,12 +300,10 @@ body.wheel-on #top .brand{cursor:grab}
       else place = { label: "Terminal", sub: "Air", on: true, go: () => useTool("terminal"), active: tk === "terminal" };
     }
     const canDel = !!(s || n >= 5);
-    const canSug = n >= 4 || !!document.getElementById("p-sug");
     return [
       { id: "select", label: "Select", sub: "", on: true, go: () => useTool("select"), active: tk === "select" || tk === "" },
       { id: "draw", label: draw.label, sub: draw.sub, on: draw.on, go: draw.go, active: draw.active },
       { id: "place", label: place.label, sub: place.sub, on: place.on, go: place.go, active: place.active },
-      { id: "suggest", label: "Suggest", sub: "Preview", on: canSug, go: suggest, active: false },
       { id: "delete", label: "Delete", sub: s ? "Selection" : "", on: canDel, go: delAct, active: tk === "delete" },
       { id: "props", label: "Properties", sub: "", on: !!s, go: () => showPanel("props", "block"), active: false },
     ];
@@ -353,7 +330,6 @@ body.wheel-on #top .brand{cursor:grab}
       { id: "undo", label: "Undo", sub: "", on: undo > 0, go: () => j && j.undo(), active: false },
       { id: "rooms", label: "Rooms", sub: "", on: true, go: toggleRooms, active: !!(j && j.roomsOpen) },
       { id: "rules", label: "Rules", sub: "Routing", on: true, go: openRules, active: false },
-      { id: "settings", label: "Settings", sub: "", on: true, go: openSettings, active: false },
       { id: "save", label: "Save", sub: "", on: true, go: () => clickSel("#savebtn"), active: false },
       { id: "open", label: "Open", sub: "", on: true, go: () => clickSel("#loadbtn"), active: false },
     ];

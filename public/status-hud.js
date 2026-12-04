@@ -192,7 +192,15 @@ body.wheel-on #storeys{bottom:48px!important}
       if (btn) btn.classList.toggle("qbad", cls === "bad"), btn.classList.toggle("qwarn", cls === "warn"), btn.classList.toggle("qidle", cls === "idle");
     };
     set("scope", window.__scopeSummary ? window.__scopeSummary() : "All storeys");
-    set("phase", PHASE[phaseId] || phaseId || "–");
+    var phaseText = PHASE[phaseId] || phaseId || "–";
+    try {
+      if (window.__kcVelFor) {
+        var kind = phaseId === "main" ? "main" : phaseId === "branch" ? "branch" : "dist";
+        var vv = +window.__kcVelFor(kind);
+        if (vv > 0) phaseText += " · " + vv + " m/s";
+      }
+    } catch (eHud) { /* library */ }
+    set("phase", phaseText);
     set("step", STEP[stepId] || stepId || "–");
     set("storey", j.activeSt || "–");
     set("view", j.view === "2d" ? "Plan" : "3D");

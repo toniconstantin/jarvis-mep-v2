@@ -1,0 +1,63 @@
+# Jarvis MEP — where the code lives
+
+`public/jarvis.html` is the shell (markup + loader, 7 KB). The old inline bundle is classic scripts in `public/js/`, loaded only when a building is present. Order is behaviour: every `*-fns` file, then `vendor-init`, then `app-init` (the old `qD()` body), then the eight scripts after the loader. Do not reorder.
+
+| Path | Size | Owns | Search |
+|---|---:|---|---|
+| public/js/01-vendor-fns-1.js | 91 KB | three.js helpers, ids | `_l` `Ts` `Ku` |
+| public/js/02-vendor-fns-2.js | 109 KB | three.js helpers | `ef` `W0` `Yu` |
+| public/js/03-vendor-fns-3.js | 16 KB | shared helpers, base flow | `_d` `etBase` `isStairOrLift` |
+| public/js/04-app-model-fns.js | 16 KB | model, undo, storey mesh | `Nn` `Hd` `Q` `Ne` `vs*` |
+| public/js/05-app-network-checks-fns.js | 38 KB | network, draw segment, checks | `mr` `Lr` `Cw` `gI` `yI` `fh` `Be` `xI` `Jl` |
+| public/js/06-app-editor-draw-fns.js | 27 KB | draw, riser, camera | `Na` `clearTransient` `wv` |
+| public/js/07-app-project-io-fns.js | 14 KB | save, checkpoints, render loop | `kI` `projBlob` `Ww` `cp*` `ov*Esc` |
+| public/js/08-app-air-shaft-fns.js | 58 KB | air tables, step card, shaft tool | `OI` `Id` `sh*` `Cv` |
+| public/js/09-app-move-overflow-fns.js | 55 KB | move, nudge, overflow, room sync | `Nv` `kcArrowNudge` `ovf*` `rmSync` |
+| public/js/10-app-chat-panel-fns.js | 75 KB | tool registry, Jarvis panel | `Pt` `Xo` |
+| public/js/11-app-terminals-ahu-fns.js | 118 KB | terminals, AHU, duct tools | `Ou` `xm` |
+| public/js/12-app-rooms-categories-fns.js | 88 KB | rooms, categories | `bm` `_m` |
+| public/js/13-app-air-calc-fns.js | 69 KB | air quantity checks | `air*` `cd*` |
+| public/js/14-app-rules-library-fns.js | 10 KB | rule library | `zx` `rtEngine` |
+| public/js/15-app-routing-fns.js | 48 KB | route tools | `rt*` `pr*` `rs*` `rr*` |
+| public/js/16-app-findings-patches-fns.js | 37 KB | findings, quiet rooms, finish | `p05e*` `kcOpenFinding` `roomQuiet` `ductFinish` |
+| public/js/17-vendor-init-1.js | 1 KB | vendor `var` head | — |
+| public/js/18-vendor-init-2.js | 389 KB | three.js `var` (one statement, do not cut) | — |
+| public/js/19-vendor-init-3.js | 72 KB | vendor `var` tail | — |
+| public/js/20-app-init-1.js | 89 KB | app init, part 1 | `window.jarvis` |
+| public/js/21-app-init-2.js | 90 KB | app init, part 2 | wrappers |
+| public/js/22-app-init-3.js | 56 KB | app init, part 3 | listeners, pending project |
+| public/concept-studio.js | 44 KB | step and concept cards | studio |
+| public/routing-rules.js | 57 KB | rule objects, findings markers | `breaksOf` `objects` |
+| public/route-phases.js | 61 KB | phases, auto-size, source | `ensureSource` `migrate` |
+| public/wheel.js | 43 KB | radial wheel, panel visibility | wheel |
+| public/status-hud.js | 12 KB | bottom HUD | phase chip |
+| public/scope.js | 20 KB | scope, open items | `bootScope` |
+| public/rank-core.js | 13 KB | ranker core | rank |
+| public/route-rank.js | 18 KB | route ranker | rank |
+| public/routing/boot.js | 1 KB | routing module boot | boot |
+| public/routing/worker.js | 1 KB | routing worker | worker |
+| public/routing/weights.js | 1 KB | route weights | weights |
+| public/routing/fromProject.js | 2 KB | project → engine | fromProject |
+| public/routing/glue.js | 12 KB | engine glue | glue |
+| public/routing/routeCore.js | 38 KB | routing engine | routeCore |
+| public/building-boot.js | 25 KB | building import, start card | import |
+| public/project-boot.js | 13 KB | project schema, migrate | `aliasRules` |
+| public/css/app.css | 57 KB | app stylesheet | — |
+| public/css/ovfix.css | 1 KB | overlay z-index | — |
+
+## Rules for later edits
+
+- Name only the files you touch.
+- Find a function with `rg -n -o '.{0,40}function NAME\(.{0,160}' public/js` and never read a whole `js/*.js` (lines are long, minified).
+- App globals are plain globals now, shared by all `js/` files.
+- Bump the `?v=` of a changed `js/` file in the loader (one place: the loader script in `jarvis.html`).
+- Load order is part of behaviour — functions first, then vendor init, then app init. Do not reorder.
+
+## Where is X
+
+- save/load → `app-project-io` + `project-boot.js`
+- findings → `app-findings-patches`, `routing-rules.js`
+- moves → `app-move-overflow`
+- air quantities → `app-air-shaft`, `app-air-calc`
+- terminals/AHU → `app-terminals-ahu`
+- shafts → `app-air-shaft`
