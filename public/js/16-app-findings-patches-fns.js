@@ -784,12 +784,13 @@ function kcCatHtml(){
     var b=cr.b||"std";
     var a=agg[cat.id]||{n:0,q:0,miss:0};
     function sel(list,cur,attr){
-      return "<select data-catrule='"+oe(cat.id)+"' data-k='"+attr+"'>"+list.map(function(v){return "<option value='"+v+"'"+(v===cur?" selected":"")+">"+v+"</option>"}).join("")+"</select>";
+      var pairs=list.map(function(v){return Array.isArray(v)?v:[v,v]});
+      return "<select data-catrule='"+oe(cat.id)+"' data-k='"+attr+"'>"+pairs.map(function(p){return "<option value='"+p[0]+"'"+(String(p[0])===String(cur)?" selected":"")+">"+oe(p[1])+"</option>"}).join("")+"</select>";
     }
     var miss=a.miss?" missing":"";
     var ovIn=cr.ovIn||(cat.ovIn===false||cat.id==="lab"?"no":"auto");
     var ovCap=cr.ovCap||"both";
-    return "<tr><td>"+oe(cat.n||cat.id)+"</td><td class='n'>"+a.n+"</td><td>"+sel(basis,b,"b")+"</td><td><input data-catrule='"+oe(cat.id)+"' data-k='v' type='number' step='any' value='"+(cr.v==null?"":cr.v)+"' style='width:64px'></td><td><input data-catrule='"+oe(cat.id)+"' data-k='mpp' type='number' step='any' value='"+(cr.mpp==null?"":cr.mpp)+"' style='width:52px'></td><td>"+sel(syses,cr.sys||"auto","sys")+"</td><td>"+sel(["auto","yes","no"],ovIn,"ovIn")+"</td><td>"+sel(["both","own","ach","none"],ovCap,"ovCap")+"</td><td><input data-catrule='"+oe(cat.id)+"' data-k='ovAch' type='number' step='any' placeholder='10' value='"+(cr.ovAch==null?"":cr.ovAch)+"' style='width:48px' title='Donor cap, air changes per hour'></td><td class='n'>"+Math.round(a.q)+miss+"</td></tr>";
+    return "<tr><td>"+oe(cat.n||cat.id)+"</td><td>"+sel([["auto","auto"],["yes","yes"],["no","no"]],ovIn,"ovIn")+"</td><td>"+sel([["both","own flow or ACH"],["own","own flow"],["ach","ACH only"],["none","no extra"]],ovCap,"ovCap")+"</td><td><input data-catrule='"+oe(cat.id)+"' data-k='ovAch' type='number' step='any' placeholder='10' value='"+(cr.ovAch==null?"":cr.ovAch)+"' style='width:52px' title='Donor cap in air changes per hour. Empty means 10. The Rooms table shows this as own flow or N ACH.'></td><td class='n'>"+a.n+"</td><td>"+sel(basis,b,"b")+"</td><td><input data-catrule='"+oe(cat.id)+"' data-k='v' type='number' step='any' value='"+(cr.v==null?"":cr.v)+"' style='width:64px'></td><td><input data-catrule='"+oe(cat.id)+"' data-k='mpp' type='number' step='any' value='"+(cr.mpp==null?"":cr.mpp)+"' style='width:52px'></td><td>"+sel(syses,cr.sys||"auto","sys")+"</td><td class='n'>"+Math.round(a.q)+miss+"</td></tr>";
   }).join("");
   var notes=rules.cats.map(function(cat){
     var cr=(rules.catRules&&rules.catRules[cat.id])||{};
@@ -798,7 +799,7 @@ function kcCatHtml(){
     var bit=info?((info.n||cat.m)+(info.ed?" · "+info.ed:"")):(cat.m||"standard");
     return "<div class='muted small'>"+oe(cat.n||cat.id)+" · standard · "+oe(bit)+"</div>";
   }).join("");
-  return "<div class='sec'>Category rules</div><div style='max-height:220px;overflow:auto;font-size:11px'><table class='rtab'><tr><th>Category</th><th>Rooms</th><th>Basis</th><th>Value</th><th>m²/P</th><th>System</th><th>Overflow in</th><th>Donor cap</th><th>ACH</th><th>Σ m³/h</th></tr>"+rows+"</table></div>"+notes;
+  return "<div class='sec'>Category rules</div><p class='muted small'>Overflow cap is editable per category. “own flow or ACH” is what the Rooms table calls “own flow or 10 ACH”. ACH empty means 10.</p><div style='max-height:240px;overflow:auto;font-size:11px'><table class='rtab'><tr><th>Category</th><th>Overflow in</th><th>Donor cap</th><th>ACH</th><th>Rooms</th><th>Basis</th><th>Value</th><th>m²/P</th><th>System</th><th>Σ m³/h</th></tr>"+rows+"</table></div>"+notes;
 }
 function kcCatWire(box){
   if(!box)return;

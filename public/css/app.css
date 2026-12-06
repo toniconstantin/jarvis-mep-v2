@@ -291,3 +291,10 @@ body.roomsopen.propson #props,body.jopen.roomsopen.propson #props{max-height:cal
 body.ahued #ahued,body.shafted #shafted{left:12px!important;right:auto!important;top:58px!important;width:min(720px,calc(100vw - 460px))!important;max-height:calc(100vh - 80px)!important;z-index:40!important}
 body.propson #shmini{display:none!important}
 
+/* P12 — tools always available, proposal columns */
+#toolbar{flex-wrap:wrap;width:max-content;max-width:calc(100vw - 16px);justify-content:center;row-gap:4px}
+#hint{bottom:168px;max-width:min(720px,calc(100vw - 24px))}
+.tool.rec:not(.active){box-shadow:inset 0 0 0 2px #18b6d6}
+.tprow{display:flex;gap:4px;align-items:center;margin:1px 0;white-space:nowrap}
+.tprow small{width:52px;color:#5b6673;font-size:10px}
+#rm-auto{font-weight:700}
