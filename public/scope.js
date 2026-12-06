@@ -247,8 +247,8 @@
 #scopeed .row{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0}
 #scopeed button{font:inherit;cursor:pointer}
 #scopeed .later{font-size:10px;color:#8a94a3;margin-left:4px}
-.dsteps .dstep{grid-template-columns:118px minmax(0,1fr) auto}
-.dsteps .dstep>i{font-style:normal;width:auto;height:auto;min-height:0;border-radius:0;display:block;background:transparent;font-weight:650;font-size:10px;color:#5b6673;line-height:1.2;letter-spacing:0}
+.dsteps .dstep{grid-template-columns:108px minmax(0,1fr) auto;align-items:start}
+.dsteps .dstep>i{font-style:normal;width:auto;height:auto;min-height:0;border-radius:0;display:block;background:transparent;font-weight:650;font-size:10px;color:#5b6673;line-height:1.25;letter-spacing:0;white-space:normal;overflow:hidden;padding-top:2px}
 .dsteps .dstep.ok>i,.dsteps .dstep.warn>i{background:transparent}
 .dsteps .dstep.ok>i{color:#16794a}
 .dsteps .dstep.warn>i{color:#8a4b00}
@@ -427,7 +427,7 @@
   if (document.readyState === "complete" || document.readyState === "interactive") setTimeout(bootScope, 400);
   else document.addEventListener("DOMContentLoaded", () => setTimeout(bootScope, 400));
   function bootScope() {
-    try { ensure(); stamp(); } catch (e) { /* load */ }
+    try { css(); ensure(); stamp(); } catch (e) { /* load */ }
     try {
       const j = J();
       if (!j || !j.STOREY_ORDER || !j.setStorey) return;

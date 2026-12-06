@@ -362,6 +362,7 @@
       pending.building = { id: v.building.id, name: v.building.name, source: v.building.source || null };
       delete pending.buildingGeo;
       try { sessionStorage.setItem(PENDING, JSON.stringify(pending)); } catch (e3) { /* still reload */ }
+      try { sessionStorage.setItem("jarvis-skip-start", "1"); } catch (e4) {}
       location.reload();
       return "reload";
     }
@@ -406,6 +407,9 @@
   function commitText(text) {
     var r = storeText(text);
     if (!r.ok) return r;
+    try { sessionStorage.setItem("jarvis-skip-start", "1"); } catch (e) {}
+    var start = document.getElementById("jb-start"); if (start) start.remove();
+    var sum = document.getElementById("jb-sum"); if (sum) sum.remove();
     location.reload();
     return r;
   }

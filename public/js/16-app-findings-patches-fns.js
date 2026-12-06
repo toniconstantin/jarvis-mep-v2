@@ -547,8 +547,65 @@ function kcOverflowStorey(st,n){
   var share={};
   base.forEach(function(b){share[b.key]={s:0,e:0,m:0}});
   var transfers=[];
+  function catId(room){
+    try{var d=dc(st,room,n);return d&&d.cat&&d.cat.id||""}catch(e){return ""}
+  }
+  function noOvIn(room){
+    var id=catId(room);
+    var cr=id&&n.rules&&n.rules.catRules&&n.rules.catRules[id];
+    if(cr&&(cr.ovIn==="yes"||cr.ovIn===true))return false;
+    if(cr&&(cr.ovIn==="no"||cr.ovIn===false||cr.ovIn===0))return true;
+    if(id==="lab")return true;
+    try{var d2=dc(st,room,n);if(d2&&d2.cat&&d2.cat.ovIn===false)return true}catch(e){}
+    return false;
+  }
+  function donorCap(room){
+    var id=catId(room);
+    var cr=(id&&n.rules&&n.rules.catRules&&n.rules.catRules[id])||{};
+    var mode=cr.ovCap||"both";
+    var ach=+cr.ovAch>0?+cr.ovAch:10;
+    var achQ=(+room.area||0)*((+room.h>0?+room.h:2.8))*ach;
+    var own=0;
+    for(var i=0;i<base.length;i++)if(base[i].r===room){own=Math.max(0,+base[i].f.qSup||0);break}
+    if(window.__ovfOnly(st,room))return Math.max(achQ,0);
+    if(mode==="none")return 0;
+    if(mode==="own")return own;
+    if(mode==="ach")return achQ;
+    return Math.min(own,achQ>0?achQ:own);
+  }
+  function capRule(room){
+    if(window.__ovfOnly(st,room))return "corridor supply";
+    var id=catId(room);
+    var cr=(id&&n.rules&&n.rules.catRules&&n.rules.catRules[id])||{};
+    var mode=cr.ovCap||"both";
+    var ach=+cr.ovAch>0?+cr.ovAch:10;
+    if(mode==="none")return "no extra supply";
+    if(mode==="own")return "cap own flow";
+    if(mode==="ach")return "cap "+ach+" ACH";
+    return "cap own flow or "+ach+" ACH";
+  }
+  function remember(sh,rule){
+    if(!rule)return;
+    if(!sh.rules)sh.rules=[];
+    if(sh.rules.indexOf(rule)<0)sh.rules.push(rule);
+  }
+  function pushFlow(fromB,toB,flow,path,rule){
+    flow=Math.round(flow);
+    if(!(flow>0))return 0;
+    var shF=share[fromB.key];
+    shF.s+=flow;shF.m+=flow;
+    share[toB.key].m-=flow;
+    remember(shF,rule);
+    remember(share[toB.key],rule);
+    path.edges.forEach(function(ei){edges[ei].flow=(edges[ei].flow||0)+flow});
+    var nodes=path.nodes.slice();
+    if(String(nodes[0])!==String(fromB.r.no))nodes.reverse();
+    transfers.push({from:fromB.r.no,to:toB.r.no,flow:flow,path:nodes,assumed:path.edges.some(function(ei){return edges[ei].assumed}),rule:rule});
+    toB.res+=flow;
+    return flow;
+  }
   var pos=base.filter(function(b){return b.res>5&&!window.__ovfOnly(st,b.r)});
-  var neg=base.filter(function(b){return b.res<-5&&!window.__ovfOnly(st,b.r)});
+  var neg=base.filter(function(b){return b.res<-5&&!window.__ovfOnly(st,b.r)&&!noOvIn(b.r)});
   pos.sort(function(a,b){return b.res-a.res});
   neg.sort(function(a,b){return a.res-b.res});
   var guard=0;
@@ -574,44 +631,48 @@ function kcOverflowStorey(st,n){
     pos.sort(function(a,b){return b.res-a.res});
     neg.sort(function(a,b){return a.res-b.res});
   }
-  function closeLeft(list,sign){
-    for(var i=0;i<list.length;i++){
-      var b=list[i];
-      var amount=Math.abs(Math.round(b.res));
-      if(amount<=1)continue;
-      var hop=null,cands=[];
+  base.forEach(function(b){
+    if(!noOvIn(b.r))return;
+    var need=Math.round(-b.res);
+    if(need>1){share[b.key].s+=need;remember(share[b.key],"own supply · no overflow in");b.res+=need}
+  });
+  function cover(b){
+    var need=Math.round(-b.res);
+    if(need<=1)return;
+    function cands(pred){
+      var hop=null,list=[];
       for(var k=0;k<base.length;k++){
         var o=base[k];
-        if(o.r.no===b.r.no||window.__ovfOnly(st,o.r))continue;
-        var own=(o.f.qSup||0)-(o.f.qEta||0);
-        if(sign<0){
-          if(!((o.f.qSup||0)>0)||own<0||o.res<0)continue;
-        }else if(!((o.f.qEta||0)>0)||own>0||o.res>0)continue;
+        if(o.r.no===b.r.no||!pred(o))continue;
+        var left=donorCap(o.r)-(share[o.key].s||0);
+        if(left<5)continue;
         var path=pathOf(o.r.no,b.r.no);
-        if(!path||path.hops<1||path.hops>3)continue;
-        if(hop==null||path.hops<hop){hop=path.hops;cands=[{o:o,path:path}]}
-        else if(path.hops===hop)cands.push({o:o,path:path});
+        if(!path||path.hops<1||path.hops>4)continue;
+        if(hop==null||path.hops<hop){hop=path.hops;list=[{o:o,path:path,left:left}]}
+        else if(path.hops===hop)list.push({o:o,path:path,left:left});
       }
-      if(!cands.length)continue;
-      var parts=typeof ovSplit==="function"?ovSplit(sign*amount,cands.map(function(c){return c.o.r.area||1})):cands.map(function(){return sign*Math.round(amount/cands.length)});
-      var moved=0;
-      for(var c=0;c<cands.length;c++){
-        var add=Math.abs(Math.round(parts[c]||0));
-        if(!add)continue;
-        var cand=cands[c].o,path=cands[c].path,sh=share[cand.key];
-        var nodes=path.nodes.slice();
-        var fromNo,toNo;
-        if(sign<0){sh.s+=add;sh.m+=add;share[b.key].m-=add;fromNo=cand.r.no;toNo=b.r.no;if(String(nodes[0])!==String(fromNo))nodes.reverse()}
-        else{sh.e+=add;sh.m-=add;share[b.key].m+=add;fromNo=b.r.no;toNo=cand.r.no;if(String(nodes[0])!==String(fromNo))nodes.reverse()}
-        path.edges.forEach(function(ei){edges[ei].flow=(edges[ei].flow||0)+add});
-        transfers.push({from:fromNo,to:toNo,flow:add,path:nodes,assumed:path.edges.some(function(ei){return edges[ei].assumed})});
-        moved+=add;
-      }
-      if(moved)b.res=sign>0?b.res-moved:b.res+moved;
+      return list;
     }
+    function give(list,ruleOf){
+      var guard=0;
+      while(need>1&&list.length&&guard++<24){
+        var each=need/list.length,moved=false;
+        for(var i=0;i<list.length&&need>1;i++){
+          var c=list[i];
+          var add=Math.min(c.left,need,Math.max(1,Math.round(each)));
+          if(add<1)continue;
+          var got=pushFlow(c.o,b,add,c.path,ruleOf(c.o.r));
+          c.left-=got;need-=got;moved=!!got;
+        }
+        list=list.filter(function(c){return c.left>=1});
+        if(!moved)break;
+      }
+    }
+    give(cands(function(o){return !window.__ovfOnly(st,o.r)&&!noOvIn(o.r)}),capRule);
+    give(cands(function(o){return !!window.__ovfOnly(st,o.r)}),function(){return "corridor supply"});
+    if(need>1){var add=Math.round(need);share[b.key].s+=add;remember(share[b.key],"own supply");b.res+=add}
   }
-  closeLeft(base.filter(function(b){return b.res>1&&!window.__ovfOnly(st,b.r)}),1);
-  closeLeft(base.filter(function(b){return b.res<-1&&!window.__ovfOnly(st,b.r)}),-1);
+  base.filter(function(b){return b.res<-1&&!noOvIn(b.r)&&!window.__ovfOnly(st,b.r)}).forEach(cover);
   var seen={},zones=[],open=[];
   function walk(start){
     var q=[start],comp=[],s={};s[start]=1;
@@ -663,6 +724,7 @@ function kcOverflowStorey(st,n){
       ins.forEach(function(t){var id=String(t.from);if(from.indexOf(id)<0)from.push(id)});
       sh.note="in "+Math.round(flow2)+" m³/h from "+from.join(", ");
     }
+    if(sh.rules&&sh.rules.length)sh.note=(sh.note?sh.note+" · ":"")+sh.rules.join(" · ");
   });
   var doorRows=edges.filter(function(e){return e.flow>1}).map(function(e){
     var how=e.flow>30?"transfer grille":"door gap";
@@ -725,7 +787,9 @@ function kcCatHtml(){
       return "<select data-catrule='"+oe(cat.id)+"' data-k='"+attr+"'>"+list.map(function(v){return "<option value='"+v+"'"+(v===cur?" selected":"")+">"+v+"</option>"}).join("")+"</select>";
     }
     var miss=a.miss?" missing":"";
-    return "<tr><td>"+oe(cat.n||cat.id)+"</td><td class='n'>"+a.n+"</td><td>"+sel(basis,b,"b")+"</td><td><input data-catrule='"+oe(cat.id)+"' data-k='v' type='number' step='any' value='"+(cr.v==null?"":cr.v)+"' style='width:64px'></td><td><input data-catrule='"+oe(cat.id)+"' data-k='mpp' type='number' step='any' value='"+(cr.mpp==null?"":cr.mpp)+"' style='width:52px'></td><td>"+sel(syses,cr.sys||"auto","sys")+"</td><td class='n'>"+Math.round(a.q)+miss+"</td></tr>";
+    var ovIn=cr.ovIn||(cat.ovIn===false||cat.id==="lab"?"no":"auto");
+    var ovCap=cr.ovCap||"both";
+    return "<tr><td>"+oe(cat.n||cat.id)+"</td><td class='n'>"+a.n+"</td><td>"+sel(basis,b,"b")+"</td><td><input data-catrule='"+oe(cat.id)+"' data-k='v' type='number' step='any' value='"+(cr.v==null?"":cr.v)+"' style='width:64px'></td><td><input data-catrule='"+oe(cat.id)+"' data-k='mpp' type='number' step='any' value='"+(cr.mpp==null?"":cr.mpp)+"' style='width:52px'></td><td>"+sel(syses,cr.sys||"auto","sys")+"</td><td>"+sel(["auto","yes","no"],ovIn,"ovIn")+"</td><td>"+sel(["both","own","ach","none"],ovCap,"ovCap")+"</td><td><input data-catrule='"+oe(cat.id)+"' data-k='ovAch' type='number' step='any' placeholder='10' value='"+(cr.ovAch==null?"":cr.ovAch)+"' style='width:48px' title='Donor cap, air changes per hour'></td><td class='n'>"+Math.round(a.q)+miss+"</td></tr>";
   }).join("");
   var notes=rules.cats.map(function(cat){
     var cr=(rules.catRules&&rules.catRules[cat.id])||{};
@@ -734,7 +798,7 @@ function kcCatHtml(){
     var bit=info?((info.n||cat.m)+(info.ed?" · "+info.ed:"")):(cat.m||"standard");
     return "<div class='muted small'>"+oe(cat.n||cat.id)+" · standard · "+oe(bit)+"</div>";
   }).join("");
-  return "<div class='sec'>Category rules</div><div style='max-height:220px;overflow:auto;font-size:11px'><table class='rtab'><tr><th>Category</th><th>Rooms</th><th>Basis</th><th>Value</th><th>m²/P</th><th>System</th><th>Σ m³/h</th></tr>"+rows+"</table></div>"+notes;
+  return "<div class='sec'>Category rules</div><div style='max-height:220px;overflow:auto;font-size:11px'><table class='rtab'><tr><th>Category</th><th>Rooms</th><th>Basis</th><th>Value</th><th>m²/P</th><th>System</th><th>Overflow in</th><th>Donor cap</th><th>ACH</th><th>Σ m³/h</th></tr>"+rows+"</table></div>"+notes;
 }
 function kcCatWire(box){
   if(!box)return;
@@ -743,7 +807,7 @@ function kcCatWire(box){
     if(!t||!t.dataset||!t.dataset.catrule)return;
     var patch={};
     var v=t.value;
-    if(t.dataset.k==="v"||t.dataset.k==="mpp")v=v===""?"":+v;
+    if(t.dataset.k==="v"||t.dataset.k==="mpp"||t.dataset.k==="ovAch")v=v===""?"":+v;
     patch[t.dataset.k]=v;
     window.__kcSetCatRule(t.dataset.catrule,patch);
   };

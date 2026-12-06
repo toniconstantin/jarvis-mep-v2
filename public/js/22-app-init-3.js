@@ -11,7 +11,8 @@ window.__saveHold=!0;
 uu=!0;
 let __pend=null;
 try{__pend=sessionStorage.getItem("jarvis-pending-project")}catch(e){}
-if(__pend){try{sessionStorage.removeItem("jarvis-pending-project")}catch(e){}try{Rv(__pend)}catch(err){console.error(err);me("Could not open the project: "+err.message)}}else if(Mw.has("continue")&&cE&&Co){try{Rv(Co.text)}catch(err){console.error(err);me("Could not open the autosave: "+err.message)}}else if(!Mw.has("fresh")){try{VD()}catch(err){console.error(err)}}else me("New project \u00b7 Project & scope");
+let __skipStart=!1;try{__skipStart=sessionStorage.getItem("jarvis-skip-start")==="1";if(__skipStart)sessionStorage.removeItem("jarvis-skip-start")}catch(e){}
+if(__pend){try{sessionStorage.removeItem("jarvis-pending-project")}catch(e){}try{Rv(__pend)}catch(err){console.error(err);me("Could not open the project: "+err.message)}}else if(Mw.has("continue")&&cE&&Co){try{Rv(Co.text)}catch(err){console.error(err);me("Could not open the autosave: "+err.message)}}else if(__skipStart){try{me("Building imported")}catch(e){}}else if(!Mw.has("fresh")){try{VD()}catch(err){console.error(err)}}else me("New project \u00b7 Project & scope");
 setTimeout(function(){try{shDropDetected()}catch(e){}},800);
 var rtState=null,rtG=null,rtPick=null,rtGen=0;
 var prState=null;
@@ -452,6 +453,7 @@ Bp=(function(orig){return function(){
   var r=orig.apply(this,arguments);
   try{
     var el=Pe("#props");
+    document.body.classList.toggle("propson",!!(el&&el.style.display==="block"));
     if(!el)return r;
     var old=el.querySelector("#kc-szlock");
     if(old)old.remove();
