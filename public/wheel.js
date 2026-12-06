@@ -77,7 +77,8 @@
     const s = document.createElement("style");
     s.id = "wheel-css";
     s.textContent = `
-body.wheel-on #toolbar,body.wheel-on #hint,body.wheel-on #dock{display:none!important}
+body.wheel-on #hint,body.wheel-on #dock{display:none!important}
+body.wheel-on #toolbar{display:flex!important}
 body.wheel-on #top{left:12px;top:12px;max-width:none}
 body.wheel-on #top>button:not(#jarvisbtn){display:none!important}
 body.wheel-on #storeys{bottom:48px}
@@ -657,7 +658,7 @@ body.wheel-on #top .brand{cursor:grab}
     const ids = new Set(Object.keys(WINDOWS));
     document.querySelectorAll(".panel").forEach((el) => { if (el.id) ids.add(el.id); });
     for (const id of ids) {
-      if (id === "stepchip" || id === "stepbar") continue;
+      if (id === "stepchip" || id === "stepbar" || id === "toolbar") continue;
       const el = document.getElementById(id);
       if (!el) continue;
       watch(el);
@@ -795,6 +796,10 @@ body.wheel-on #top .brand{cursor:grab}
         el.style.display = "flex";
         el.style.zIndex = "40";
         applyPos(id);
+        continue;
+      }
+      if (id === "toolbar") {
+        el.classList.remove("w-user-closed");
         continue;
       }
       if (state.closed[id] && id !== "jarvis" && id !== "rooms") el.classList.add("w-user-closed");
