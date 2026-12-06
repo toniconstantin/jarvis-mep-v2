@@ -360,7 +360,26 @@
     let status = "In progress";
     if (s.k === "s0") status = "Complete enough";
     else if (s.k === "s1") status = (project() && project().storeys && Object.keys(project().storeys).length) ? "Complete enough" : "Missing data";
-    else if (s.k === "rq") status = c.requirements && c.requirements.cat ? "Complete enough" : "Missing data";
+    else if (s.k === "rq") {
+      let miss = 0, total = 0;
+      try {
+        const storeys = typeof Fn === "function" ? Fn() : [];
+        for (const st of storeys) {
+          if (window.__scopeStorey && !window.__scopeStorey(st.id)) continue;
+          for (const room of (st.rooms || [])) {
+            if (window.__scopeRoom && !window.__scopeRoom(st.id, room)) continue;
+            total++;
+            let d = null;
+            try { d = dc(st.id, room); } catch (e) { /* category */ }
+            const id = d && d.cat && d.cat.id;
+            if (!id || id === "unknown") miss++;
+          }
+        }
+      } catch (e) { miss = 1; }
+      status = total && !miss
+        ? "Complete enough"
+        : 'Missing data · <a href="#" data-rqmiss="1" onclick="event.preventDefault();event.stopPropagation();window.__kcReqMiss&&window.__kcReqMiss()">' + miss + " rooms unassigned</a>";
+    }
     else if (s.k === "b") status = c.airQuantities && c.airQuantities.status === "confirmed" ? "Complete enough" : "Missing data";
     else if (s.k === "d") status = (c.ahus && c.ahus.length) ? "In progress" : "Missing data";
     else if (s.k === "s4") status = (c.shafts && c.shafts.some((sh) => sh && sh.status !== "ignored")) ? "In progress" : "Missing data";

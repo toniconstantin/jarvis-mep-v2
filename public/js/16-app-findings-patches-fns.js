@@ -246,7 +246,7 @@ function roomCatCell(h){
   var own=rules.roomCat&&rules.roomCat[h.key],auto=null;
   try{auto=Pu(rules,h.st,h.r)}catch(e){}
   var quiet=false;try{quiet=roomQuiet(h.st,h.r)}catch(e){}
-  var opts='<option value="">'+(auto?("auto · "+oe(auto.n)):"auto")+"</option>"+rules.cats.map(function(c){
+  var opts='<option value="">'+(auto?("auto: "+oe(auto.n)):"auto")+"</option>"+rules.cats.map(function(c){
     return'<option value="'+oe(c.id)+'"'+(own===c.id?" selected":"")+">"+oe(c.n)+(c.m==="none"?" · not ventilated":"")+"</option>";
   }).join("");
   return'<select data-cat="1" title="Usage category. Same field as Project rules.">'+opts+"</select>"+(quiet?' <small>not ventilated</small>':"");
@@ -257,7 +257,8 @@ function roomCatSet(key,val){
     r.roomCat=r.roomCat||{};
     if(val)r.roomCat[key]=val;else delete r.roomCat[key];
   });
-  try{airGen++;airCache=null}catch(e){}
+  try{airGen++;airCache=null;ovCache=null}catch(e){}
+  try{Be()}catch(e){}
   try{Bn()}catch(e){}
 }
 function catAirHtml(){
@@ -565,6 +566,7 @@ function kcOverflowStorey(st,n){
     flow=Math.round(flow);
     if(!(flow>0))break;
     P.res-=flow;N.res+=flow;
+    share[P.key].m+=flow;share[N.key].m-=flow;
     best.path.edges.forEach(function(ei){edges[ei].flow=(edges[ei].flow||0)+flow});
     transfers.push({from:P.r.no,to:N.r.no,flow:flow,path:best.path.nodes.slice(),assumed:best.path.edges.some(function(ei){return edges[ei].assumed})});
     pos=pos.filter(function(b){return b.res>5});
@@ -581,21 +583,31 @@ function kcOverflowStorey(st,n){
       for(var k=0;k<base.length;k++){
         var o=base[k];
         if(o.r.no===b.r.no||window.__ovfOnly(st,o.r))continue;
-        if(!((o.f.qSup||0)>0||(o.f.qEta||0)>0))continue;
-        var path=pathOf(b.r.no,o.r.no);
+        var own=(o.f.qSup||0)-(o.f.qEta||0);
+        if(sign<0){
+          if(!((o.f.qSup||0)>0)||own<0||o.res<0)continue;
+        }else if(!((o.f.qEta||0)>0)||own>0||o.res>0)continue;
+        var path=pathOf(o.r.no,b.r.no);
         if(!path||path.hops<1||path.hops>3)continue;
-        if(hop==null||path.hops<hop){hop=path.hops;cands=[o]}
-        else if(path.hops===hop)cands.push(o);
+        if(hop==null||path.hops<hop){hop=path.hops;cands=[{o:o,path:path}]}
+        else if(path.hops===hop)cands.push({o:o,path:path});
       }
       if(!cands.length)continue;
-      var parts=typeof ovSplit==="function"?ovSplit(sign*amount,cands.map(function(c){return c.r.area||1})):cands.map(function(){return sign*Math.round(amount/cands.length)});
+      var parts=typeof ovSplit==="function"?ovSplit(sign*amount,cands.map(function(c){return c.o.r.area||1})):cands.map(function(){return sign*Math.round(amount/cands.length)});
+      var moved=0;
       for(var c=0;c<cands.length;c++){
         var add=Math.abs(Math.round(parts[c]||0));
         if(!add)continue;
-        var sh=share[cands[c].key];
-        if(sign>0)sh.e+=add;else sh.s+=add;
+        var cand=cands[c].o,path=cands[c].path,sh=share[cand.key];
+        var nodes=path.nodes.slice();
+        var fromNo,toNo;
+        if(sign<0){sh.s+=add;sh.m+=add;share[b.key].m-=add;fromNo=cand.r.no;toNo=b.r.no;if(String(nodes[0])!==String(fromNo))nodes.reverse()}
+        else{sh.e+=add;sh.m-=add;share[b.key].m+=add;fromNo=b.r.no;toNo=cand.r.no;if(String(nodes[0])!==String(fromNo))nodes.reverse()}
+        path.edges.forEach(function(ei){edges[ei].flow=(edges[ei].flow||0)+add});
+        transfers.push({from:fromNo,to:toNo,flow:add,path:nodes,assumed:path.edges.some(function(ei){return edges[ei].assumed})});
+        moved+=add;
       }
-      b.res=0;
+      if(moved)b.res=sign>0?b.res-moved:b.res+moved;
     }
   }
   closeLeft(base.filter(function(b){return b.res>1&&!window.__ovfOnly(st,b.r)}),1);
@@ -629,6 +641,28 @@ function kcOverflowStorey(st,n){
   }
   base.forEach(function(b){
     if(Math.abs(b.res)>1)open.push({key:b.key,st:st,no:b.r.no,name:b.r.name||"",res:Math.round(b.res)});
+  });
+  base.forEach(function(b){
+    var sh=share[b.key];if(!sh)return;
+    var outs=[],ins=[];
+    transfers.forEach(function(t){
+      if(String(t.from)===String(b.r.no))outs.push(t);
+      if(String(t.to)===String(b.r.no))ins.push(t);
+    });
+    if((sh.m||0)>1&&outs.length){
+      var flow=outs.reduce(function(a,t){return a+(t.flow||0)},0);
+      var via=outs.map(function(t){
+        var p=(t.path||[]).map(String);
+        if(p.length&&p[0]===String(b.r.no))p=p.slice(1);
+        return p.join(" → ");
+      }).filter(Boolean).join(", ");
+      sh.note="out "+Math.round(flow)+" m³/h via "+via;
+    }else if((sh.m||0)<-1&&ins.length){
+      var flow2=ins.reduce(function(a,t){return a+(t.flow||0)},0);
+      var from=[];
+      ins.forEach(function(t){var id=String(t.from);if(from.indexOf(id)<0)from.push(id)});
+      sh.note="in "+Math.round(flow2)+" m³/h from "+from.join(", ");
+    }
   });
   var doorRows=edges.filter(function(e){return e.flow>1}).map(function(e){
     var how=e.flow>30?"transfer grille":"door gap";
@@ -693,7 +727,14 @@ function kcCatHtml(){
     var miss=a.miss?" missing":"";
     return "<tr><td>"+oe(cat.n||cat.id)+"</td><td class='n'>"+a.n+"</td><td>"+sel(basis,b,"b")+"</td><td><input data-catrule='"+oe(cat.id)+"' data-k='v' type='number' step='any' value='"+(cr.v==null?"":cr.v)+"' style='width:64px'></td><td><input data-catrule='"+oe(cat.id)+"' data-k='mpp' type='number' step='any' value='"+(cr.mpp==null?"":cr.mpp)+"' style='width:52px'></td><td>"+sel(syses,cr.sys||"auto","sys")+"</td><td class='n'>"+Math.round(a.q)+miss+"</td></tr>";
   }).join("");
-  return "<div class='sec'>Category rules</div><div style='max-height:220px;overflow:auto;font-size:11px'><table class='rtab'><tr><th>Category</th><th>Rooms</th><th>Basis</th><th>Value</th><th>m²/P</th><th>System</th><th>Σ m³/h</th></tr>"+rows+"</table></div>";
+  var notes=rules.cats.map(function(cat){
+    var cr=(rules.catRules&&rules.catRules[cat.id])||{};
+    if((cr.b||"std")!=="std")return "";
+    var info=typeof Tn!=="undefined"?Tn[cat.m]:null;
+    var bit=info?((info.n||cat.m)+(info.ed?" · "+info.ed:"")):(cat.m||"standard");
+    return "<div class='muted small'>"+oe(cat.n||cat.id)+" · standard · "+oe(bit)+"</div>";
+  }).join("");
+  return "<div class='sec'>Category rules</div><div style='max-height:220px;overflow:auto;font-size:11px'><table class='rtab'><tr><th>Category</th><th>Rooms</th><th>Basis</th><th>Value</th><th>m²/P</th><th>System</th><th>Σ m³/h</th></tr>"+rows+"</table></div>"+notes;
 }
 function kcCatWire(box){
   if(!box)return;
@@ -709,6 +750,10 @@ function kcCatWire(box){
 }
 function kcCatMount(){
   var step="";try{step=p05eStepKey()}catch(e){}
+  if(step==="requirements"){
+    var built=document.querySelector("#concept .body");
+    if(built&&built.querySelector("[data-catrule]")){kcCatWire(built);return}
+  }
   var hosts=[];
   if(step==="requirements"){
     var body=document.querySelector("#concept .body");
@@ -866,3 +911,102 @@ function kcGuide(){
     }
   }
 }
+function kcReqRows(){
+  var rows=[],storeys=[];
+  try{storeys=typeof Fn==="function"?Fn():[]}catch(e){}
+  for(var s=0;s<storeys.length;s++){
+    var st=storeys[s];
+    if(window.__scopeStorey&&!window.__scopeStorey(st.id))continue;
+    for(var r=0;r<(st.rooms||[]).length;r++){
+      var room=st.rooms[r];
+      if(window.__scopeRoom&&!window.__scopeRoom(st.id,room))continue;
+      rows.push({st:st.id,room:room});
+    }
+  }
+  return rows;
+}
+function kcReqHtml(){
+  var stF=window.__kcReqSt||"active",q=window.__kcReqQ||"",miss=!!window.__kcReqMissOn;
+  var rules=z().rules||{cats:[]};
+  var storeys=[];
+  try{storeys=(Fn()||[]).map(function(s){return s.id})}catch(e){}
+  var rows=kcReqRows().filter(function(row){
+    if(stF==="active"&&row.st!==G)return false;
+    if(stF!=="active"&&stF!=="all"&&row.st!==stF)return false;
+    if(q&&((row.room.no||"")+" "+(row.room.name||"")+" "+row.st).toLowerCase().indexOf(String(q).toLowerCase())<0)return false;
+    if(miss){
+      var d=null;try{d=dc(row.st,row.room)}catch(e){}
+      var id=d&&d.cat&&d.cat.id;
+      if(id&&id!=="unknown")return false;
+    }
+    return true;
+  });
+  var optsSt='<option value="active"'+(stF==="active"?" selected":"")+">Active storey</option><option value=\"all\""+(stF==="all"?" selected":"")+">All storeys</option>"+storeys.map(function(id){return "<option value=\""+oe(id)+"\""+(stF===id?" selected":"")+">"+oe(id)+"</option>"}).join("");
+  var body=rows.map(function(row){
+    var room=row.room,d=null;
+    try{d=dc(row.st,room)}catch(e){}
+    var key=row.st+"|"+(room.no!=null?room.no:room.id);
+    var own=rules.roomCat&&rules.roomCat[key];
+    var auto=d&&d.cat&&d.cat.n?d.cat.n:"—";
+    var f={qSup:0,qEta:0};try{f=Et(row.st,room,z())}catch(e){}
+    var sel="<select data-rqc=\""+oe(key)+"\"><option value=\"\">auto: "+oe(auto)+"</option>"+(rules.cats||[]).map(function(c){
+      return "<option value=\""+oe(c.id)+"\""+(own===c.id?" selected":"")+">"+oe(c.n)+"</option>";
+    }).join("")+"</select>";
+    return "<tr data-rqk=\""+oe(key)+"\"><td>"+oe(row.st)+"</td><td>"+oe(room.no||"")+"</td><td>"+oe(room.name||"")+"</td><td class=\"n\">"+Math.round(+room.area||0)+"</td><td>"+sel+"</td><td class=\"n\">↑ "+Math.round(f.qSup||0)+"</td><td class=\"n\">↓ "+Math.round(f.qEta||0)+"</td></tr>";
+  }).join("");
+  var form=typeof M3==="function"?M3("rq"):"";
+  var cats=typeof kcCatHtml==="function"?kcCatHtml():"";
+  return "<div class=\"head\"><span class=\"avatar\">J</span>Step 1 · Requirements <small>Anforderungen</small></div><div class=\"body\">"
+    +"<div class=\"sec\">Project requirements</div>"+form
+    +cats
+    +"<div class=\"sec\">Room categories</div>"
+    +"<div class=\"rbrow\"><select id=\"rq-st\">"+optsSt+"</select> <input id=\"rq-q\" placeholder=\"Search room\" value=\""+oe(q)+"\"></div>"
+    +"<div style=\"max-height:280px;overflow:auto\"><table class=\"rtab rqrooms\"><thead><tr><th>Storey</th><th>No</th><th>Name</th><th>m²</th><th>Category</th><th>↑ m³/h</th><th>↓ m³/h</th></tr></thead><tbody>"+(body||"<tr><td colspan=\"7\" class=\"muted small\">No rooms in this filter.</td></tr>")+"</tbody></table></div></div>";
+}
+function kcReqWire(card){
+  if(!card)return;
+  if(typeof S3==="function")S3(card,"rq");
+  var st=card.querySelector("#rq-st"),q=card.querySelector("#rq-q");
+  if(st)st.onchange=function(){window.__kcReqSt=st.value;window.__kcReqMissOn=0;Id()};
+  if(q)q.oninput=function(){
+    var v=q.value,pos=q.selectionStart;
+    window.__kcReqQ=v;
+    clearTimeout(window.__kcReqT);
+    window.__kcReqT=setTimeout(function(){
+      Id();
+      var n=document.getElementById("rq-q");
+      if(n){n.focus();try{n.setSelectionRange(pos,pos)}catch(e){}}
+    },180);
+  };
+  card.querySelectorAll("[data-rqc]").forEach(function(sel){
+    sel.onchange=function(ev){
+      ev.stopPropagation();
+      var key=sel.getAttribute("data-rqc"),val=sel.value;
+      Ne(function(){
+        var r=z();
+        r.rules=r.rules||(typeof xn==="function"?xn():{});
+        r.rules.roomCat=r.rules.roomCat||{};
+        if(val)r.rules.roomCat[key]=val;else delete r.rules.roomCat[key];
+      });
+      try{airGen++;airCache=null;ovCache=null}catch(e){}
+      try{Be()}catch(e){}
+    };
+  });
+  card.querySelectorAll("tr[data-rqk]").forEach(function(tr){
+    tr.onclick=function(ev){
+      if(ev.target.closest("select,option,input,button"))return;
+      var key=tr.getAttribute("data-rqk");
+      var x=typeof Xn==="function"?Xn(key):null;
+      if(!x)return;
+      if(x.st!==G&&typeof Yt==="function")Yt(x.st);
+      try{tt=new Set([key]);ve=null}catch(e){}
+      try{Be()}catch(e){}
+      try{if(x.r&&x.r.c&&typeof Ca==="function")Ca([[x.r.c[0],x.r.c[1]]])}catch(e){}
+    };
+  });
+}
+window.__kcReqMiss=function(){
+  window.__kcReqMissOn=1;
+  window.__kcReqSt="all";
+  try{jumpStep("requirements")}catch(e){}
+};

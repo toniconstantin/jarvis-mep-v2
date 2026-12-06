@@ -749,7 +749,6 @@ body.wheel-on #top .brand{cursor:grab}
     el.style.display = "flex";
   }
   function showConcept(n) {
-    if (n <= 1) return false;
     if (state.pin.concept) return !state.closed.concept;
     if (state.closed.concept) return false;
     return n < 5;
@@ -1006,6 +1005,7 @@ body.wheel-on #top .brand{cursor:grab}
     hide: (id) => hidePanel(id),
     isShown: (id) => isShown(id),
     front: (id) => front(id),
+    refresh: function () { try { applyChrome(); } catch (e) { /* render */ } },
     hit,
     sector,
     get layer() { return layer; },
