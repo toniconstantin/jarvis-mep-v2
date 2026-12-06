@@ -1,0 +1,33 @@
+# P10 — Air-chain regressions: Requirements step, room categories, overflow balance
+
+Work in the modular layout described in ARCHITECTURE.md (`public/js/01…22`, plus `public/wheel.js`, `public/project-boot.js`). Find functions with `rg -n -o '.{0,40}function NAME\(.{0,160}' public/js`; never read whole minified files. Bump the `?v=` of every changed file in the loader in `public/jarvis.html`. Do not reorder scripts. Keep the P09 component library (`public/library.js`, `public/library-ui.js`, Rulebook → Library → Rules | Components) and the P06 fire compartments/dampers working exactly as they are now.
+
+Diagnosis (verified headless on the KIT/AC20 example building):
+
+## 1. BUG-016 — clicking "Requirements" opens nothing
+Two causes:
+- `public/wheel.js`, `showConcept(n)`: the first line `if (n <= 1) return false;` hides the step card (`#concept`) for every step with number 0 or 1. Requirements and Air quantities are both number 1 in `project-boot.js` STEPS, and `step()` maps 0 to 1, so applyChrome sets `body.hide-concept` and the card is never visible for Project & scope, Import, Requirements and Air quantities. Remove that line so the card shows for all steps below 5 unless the user closed it (keep the pin/closed logic).
+- `public/js/08-app-air-shaft-fns.js`, `Id()`: it chooses the card only by step number (`tn()`), so stepKey `requirements` renders "Step 1 · Air quantities". Add a branch: when `z().stepKey === "requirements"` render a dedicated card "Step 1 · Requirements · Anforderungen" (see section 3). Air quantities keeps its current card.
+- The step card and the Jarvis panel both sit at top-right, so the Jarvis panel covers the card. When a step is opened from the Phases list (`jumpStep` / `Vp` in `11-app-terminals-ahu-fns.js`), bring `#concept` to the front and place it left of the open Jarvis panel (or dock it below the HUD left side). It must be visible without closing Jarvis.
+
+## 2. BUG-005 — rooms no longer balanced (overflow)
+Introduced by P05i-B (`kcOverflowStorey` in `public/js/16-app-findings-patches-fns.js`, inner function `closeLeft`). On KIT all offices have supply = extract, so the pairing loop has no surplus room and never runs. `closeLeft` then pushes the lab/WC deficit as extra supply (`share.s`) into ANY room 1–3 hops away, including other extract-only rooms (Labor I gets +153 supply from Labor II, WC Damen +128), records no transfer, no door flow and never sets `share.m`. Result: `Et()` shows offices as supply > extract and labs as half-supplied, door labels are empty, and the room "Overflow" row says "supply X (overflow)" instead of balanced.
+Fix in `kcOverflowStorey`:
+- In the pairing loop, after `P.res-=flow;N.res+=flow;` add `share[P.key].m += flow; share[N.key].m -= flow;`.
+- In `closeLeft`: candidates for a deficit room (extract > supply) are only rooms with own supply > 0 and own balance ≥ 0 (never extract-only categories, never another deficit room, never circulation); for a surplus room, only rooms with own extract > 0 and own balance ≤ 0. Use `pathOf(candidate, room)` through circulation (doors from `block.doors`, assumed edges only without doors).
+- For each share: candidate gets `s += add, m += add` (out) for a deficit, or `e += add, m -= add` (in) for a surplus; the deficit/surplus room gets `m -= add` / `m += add`; add `add` to every edge on the path (`edges[ei].flow`) and push a transfer `{from,to,flow,path,assumed}`, so door labels (`kcDoorLabels`) and OVF findings show the path.
+- Room balance everywhere (room props "Overflow" row in `11-app-terminals-ahu-fns.js`, Rooms table, air checks in `13-app-air-calc-fns.js`): a room is balanced when `qSup − qEta − overflow ≈ 0`. Show e.g. "balanced · out 181 m³/h via 116 → 102" or "balanced · in 638 m³/h from 101, 114". Only a room whose residual stays after `closeLeft` is "unbalanced" and gets finding OVF-OPEN.
+- Keep calculation rough; spread by area as now (`ovSplit`). Invalidate `ovCache`/`airCache` when room categories, category rules, requirements or overrides change.
+- Dead code check from P06 section 0: `ovMap`/`ovShareOf` are now thin wrappers on `__kcOverflow` (22-app-init-3.js); the original `ovShareOf` in `20-app-init-1.js` line ~13 and the stub in `19-vendor-init-3.js` are overwritten later — remove the dead earlier definitions only if nothing calls them before 22 loads.
+
+## 3. BUG-008 — room air categories not findable
+They exist only in hidden places: `kcCatMount()`/`kcCatHtml()` (16-app-findings-patches-fns.js) mount the "Category rules" table into `#concept .body` for stepKey `requirements`, but that card is hidden (section 1). The per-room "Category" select exists only in room props (`MO()` in `12-app-rooms-categories-fns.js`) and shows "auto" without saying what auto resolves to.
+Build the Requirements card (`Id()` branch, step 2 for the user) with three blocks:
+1. Project requirements: `M3("rq")` + `S3(card,"rq")` (category I–IV, building pollution, ASR A3.6, m² per person) — already written, reuse.
+2. Category rules: `kcCatHtml()` + `kcCatWire()` (basis std/pp/m²/ach/none, value, m²/P, system, rooms count, Σ m³/h). Add a short line per category with the default it uses from the rules library when basis is `std` (DIN EN 16798-1 / VDI values already in the rulebook "Air quantity" tab).
+3. Room categories table: one row per in-scope room (storey, no, name, area, category select, resulting ↑/↓ m³/h from `Et()`). The select's empty option reads "auto: <resolved category name>" (from `dc(st,room,z())`), other options are `z().rules.cats`. Changing it writes `z().rules.roomCat[key]` inside `Ne()` (undo), resets `airGen++`, `airCache=null`, `ovCache=null`, then `Be()`. Filter by storey (active / all) and a text search; sticky header; scroll inside the card.
+Also: room props "Category" row shows "auto: <name>" instead of plain "auto"; the Rooms table (`#rooms`) gets a Category column using the same select. The status of step Requirements in Phases/scope (`scope.js`, key `rq`) becomes "Complete enough" when every in-scope room resolves to a non-`unknown` category, else "Missing data · N rooms unassigned" with a link that opens the card filtered to them.
+Data flow: category → `kcCatFlow`/`etBase` → per-room flows → Air quantities card (step 3) → overflow balance (section 2). Selecting a row in the table selects and frames the room in the view.
+
+## 4. Repo hygiene
+Delete the junk committed in the repo root by the last exports: `attachments/` (P09-library.zip, pasted-text*.txt, P05g2-building-model-paste.md) and `screenshots/` (fire-check.png, library-check.png). Do not commit attachments or screenshots again; add both folders to `.gitignore`. Leave `scripts/fire-qa.mjs` only if it is a working test script.
