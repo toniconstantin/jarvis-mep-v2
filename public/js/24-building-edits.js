@@ -1,0 +1,631 @@
+/* Building edits live in the project (constraints), never in the imported file.
+   Walls, doors, split rooms and merged rooms replay on top of the import. */
+(function () {
+  if (!window.__BUILDING) return;
+
+  function css() {
+    if (document.getElementById("be-css")) return;
+    var s = document.createElement("style");
+    s.id = "be-css";
+    s.textContent = "#bedit{position:fixed;top:64px;left:176px;width:min(360px,calc(100vw - 200px));max-height:calc(100vh - 160px);z-index:36;display:none;flex-direction:column;background:rgba(255,255,255,.97);border-radius:14px;box-shadow:0 8px 28px rgba(20,40,70,.2);font:13px/1.35 system-ui,sans-serif;color:#1b2430}"
+      + "#bedit.on{display:flex}"
+      + "#bedit .beh{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid #edf0f4;font-weight:800}"
+      + "#bedit .beh .sp{flex:1}"
+      + "#bedit .beb{overflow:auto;padding:8px 12px 12px}"
+      + "#bedit .btns{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}"
+      + "#bedit button{font:inherit;padding:5px 8px;border-radius:8px;border:1px solid #cfd6df;background:#fff;cursor:pointer}"
+      + "#bedit button.on{background:#0d6e86;border-color:#0d6e86;color:#fff}"
+      + "#bedit .note{color:#5b6673;font-size:12px;margin:4px 0}"
+      + "#bedit .ed{padding:3px 0;border-top:1px solid #f0f2f5}"
+      + "#beghost{position:fixed;inset:0;pointer-events:none;z-index:5}"
+      + "body.jopen #toolbar .tool{padding-left:4px!important;padding-right:4px!important}";
+    document.head.appendChild(s);
+  }
+
+  function edits() {
+    var c = z();
+    if (!c.bldgEdits) c.bldgEdits = { walls: {}, doors: { add: [], del: [] } };
+    c.bldgEdits.walls = c.bldgEdits.walls || {};
+    c.bldgEdits.doors = c.bldgEdits.doors || { add: [], del: [] };
+    c.bldgEdits.doors.add = c.bldgEdits.doors.add || [];
+    c.bldgEdits.doors.del = c.bldgEdits.doors.del || [];
+    return c.bldgEdits;
+  }
+  function wallBag(st) {
+    var e = edits();
+    if (!e.walls[st]) e.walls[st] = { del: [], add: [] };
+    return e.walls[st];
+  }
+  function sigOf(w) {
+    var x1 = +w[0], y1 = +w[1], x2 = +w[2], y2 = +w[3];
+    if (x1 > x2 || (x1 === x2 && y1 > y2)) { var t = x1; x1 = x2; x2 = t; t = y1; y1 = y2; y2 = t; }
+    return x1.toFixed(3) + "," + y1.toFixed(3) + "," + x2.toFixed(3) + "," + y2.toFixed(3);
+  }
+  function note(text) {
+    try { cdPush({ wt: (z().stepKey || "building"), diff: [text] }, { result: "edited", reason: "Building · " + text }); } catch (e) {}
+  }
+  function distSeg(x, y, w) {
+    var dx = w[2] - w[0], dy = w[3] - w[1], L2 = dx * dx + dy * dy;
+    if (L2 < 1e-8) return Math.hypot(x - w[0], y - w[1]);
+    var u = Math.max(0, Math.min(1, ((x - w[0]) * dx + (y - w[1]) * dy) / L2));
+    return Math.hypot(x - (w[0] + dx * u), y - (w[1] + dy * u));
+  }
+  function distRing(x, y, pts) {
+    var best = 1e9;
+    for (var i = 0; i < pts.length; i++) {
+      var a = pts[i], b = pts[(i + 1) % pts.length];
+      best = Math.min(best, distSeg(x, y, [a[0], a[1], b[0], b[1]]));
+    }
+    return best;
+  }
+
+  function baseOf(t) {
+    if (!t.data.walls0) t.data.walls0 = (t.data.walls || []).map(function (w) { return w.slice(); });
+    if (!t.data.doors0) t.data.doors0 = JSON.parse(JSON.stringify(t.data.doors || []));
+  }
+  function editSig(id) {
+    var e = z().bldgEdits;
+    if (!e) return "";
+    return JSON.stringify({ w: (e.walls || {})[id] || null, d: e.doors || null });
+  }
+  function rebuildGrid(t) {
+    if (typeof Ta === "undefined" || typeof Sw !== "function") return;
+    var n = t.data.walls || [], s = new Map();
+    n.forEach(function (i, r) {
+      if (!i || i.length < 4) return;
+      var o = Math.floor(Math.min(i[0], i[2]) / Ta), a = Math.floor(Math.max(i[0], i[2]) / Ta);
+      var l = Math.floor(Math.min(i[1], i[3]) / Ta), c = Math.floor(Math.max(i[1], i[3]) / Ta);
+      for (var u = o; u <= a; u++) for (var d = l; d <= c; d++) {
+        var h = Sw(u, d), f = s.get(h);
+        if (!f) s.set(h, f = []);
+        f.push(r);
+      }
+    });
+    t.wallGrid = s;
+    if (t.id === G) Ew = s;
+  }
+  function rebuildMeshes(t) {
+    if (!t.group || typeof kt !== "function" || typeof Oe !== "function") return;
+    var kill = [];
+    t.group.children.forEach(function (ch) { if (ch && (ch.name === "walls" || ch.name === "plan")) kill.push(ch); });
+    kill.forEach(function (ch) {
+      t.group.remove(ch);
+      try { ch.geometry && ch.geometry.dispose(); } catch (e) {}
+      try { ch.material && ch.material.dispose && ch.material.dispose(); } catch (e2) {}
+    });
+    var n = typeof an === "function" ? an(t) : { slab: 3 };
+    var pal = [[0.42, 0.46, 0.52], [0.62, 0.66, 0.72], [0.3, 0.33, 0.38]];
+    var o = [], a = [], l = [], c = [];
+    (t.data.walls || []).forEach(function (w) {
+      if (!w || w.length < 4) return;
+      var v = pal[w[4]] || pal[0];
+      var b = Oe(w[0], w[1], 0), x = Oe(w[2], w[3], 0), topA = Oe(w[0], w[1], n.slab), topB = Oe(w[2], w[3], n.slab);
+      [b, x, topB, b, topB, topA].forEach(function (E) { o.push(E.x, E.y, E.z); a.push(v[0], v[1], v[2]); });
+      [b, x, topA, topB].forEach(function (E) { l.push(E.x, E.y + 0.01, E.z); c.push(v[0] * 0.8, v[1] * 0.8, v[2] * 0.8); });
+    });
+    if (o.length) {
+      var geo = new kt();
+      geo.setAttribute("position", new Mt(o, 3));
+      geo.setAttribute("color", new Mt(a, 3));
+      try { geo.computeVertexNormals(); } catch (e) {}
+      var mesh = new Je(geo, new Mi({ vertexColors: true, transparent: true, opacity: 0.28, side: Kn, depthWrite: false }));
+      mesh.renderOrder = 1;
+      mesh.name = "walls";
+      mesh.visible = Ft === "3d";
+      t.group.add(mesh);
+      var lg = new kt();
+      lg.setAttribute("position", new Mt(l, 3));
+      lg.setAttribute("color", new Mt(c, 3));
+      var line = new yn(lg, new qt({ vertexColors: true }));
+      line.name = "plan";
+      t.group.add(line);
+    }
+    if (t.ghost && t.ghost.children && t.ghost.children[0]) {
+      var pts = [];
+      (t.data.walls || []).forEach(function (w) { if (w && w.length >= 4) pts.push(w[0], 0.01, -w[1], w[2], 0.01, -w[3]); });
+      try {
+        var g0 = t.ghost.children[0];
+        g0.geometry && g0.geometry.dispose();
+        var ng = new kt();
+        ng.setAttribute("position", new Mt(pts, 3));
+        g0.geometry = ng;
+      } catch (e2) {}
+    }
+  }
+  function applyStorey(t) {
+    if (!t || !t.data || typeof z !== "function") return;
+    baseOf(t);
+    var sig = editSig(t.id);
+    if (t._beSig === sig) return;
+    var first = t._beSig == null;
+    t._beSig = sig;
+    if (first && !sig) return;
+    var bag = (z().bldgEdits && z().bldgEdits.walls && z().bldgEdits.walls[t.id]) || { del: [], add: [] };
+    var gone = {};
+    (bag.del || []).forEach(function (s) { gone[s] = 1; });
+    var walls = t.data.walls0.filter(function (w) { return w && !gone[sigOf(w)]; });
+    (bag.add || []).forEach(function (a) { walls.push([a.x1, a.y1, a.x2, a.y2, a.flag == null ? 1 : a.flag]); });
+    t.data.walls = walls;
+    var doorsEd = (z().bldgEdits && z().bldgEdits.doors) || { add: [], del: [] };
+    var ddel = {};
+    (doorsEd.del || []).forEach(function (d) { if (d && d.st === t.id) ddel[d.id] = 1; });
+    var doors = (t.data.doors0 || []).filter(function (d) { return d && !ddel[d.id]; });
+    (doorsEd.add || []).forEach(function (d) { if (d && d.st === t.id) doors.push(d); });
+    t.data.doors = doors;
+    t.shFaces = null;
+    rebuildGrid(t);
+    if (t.id === G) { ss = t.data.walls; hv = t.data; }
+    try { rebuildMeshes(t); } catch (e) {}
+  }
+
+  function snap(x, y) {
+    var best = null, bd = 0.45;
+    var walls = ($e[G] && $e[G].data && $e[G].data.walls) || [];
+    walls.forEach(function (w) {
+      if (!w || w.length < 4) return;
+      [[w[0], w[1]], [w[2], w[3]]].forEach(function (p) {
+        var d = Math.hypot(p[0] - x, p[1] - y);
+        if (d < bd) { bd = d; best = { x: p[0], y: p[1] }; }
+      });
+      var dx = w[2] - w[0], dy = w[3] - w[1], L2 = dx * dx + dy * dy;
+      if (L2 > 0.04) {
+        var u = ((x - w[0]) * dx + (y - w[1]) * dy) / L2;
+        if (u > 0.02 && u < 0.98) {
+          var px = w[0] + dx * u, py = w[1] + dy * u, d2 = Math.hypot(px - x, py - y);
+          if (d2 < 0.28 && d2 < bd) { bd = d2; best = { x: px, y: py }; }
+        }
+      }
+    });
+    var rooms = ($e[G] && $e[G].data && $e[G].data.rooms) || [];
+    rooms.forEach(function (r) {
+      (r.pts || []).forEach(function (p) {
+        var d = Math.hypot(p[0] - x, p[1] - y);
+        if (d < bd) { bd = d; best = { x: p[0], y: p[1] }; }
+      });
+    });
+    if (!best) return { x: +x.toFixed(2), y: +y.toFixed(2) };
+    return { x: +best.x.toFixed(3), y: +best.y.toFixed(3) };
+  }
+  function roomsCut(a, b) {
+    var rooms = ($e[G] && $e[G].data && $e[G].data.rooms) || [];
+    var out = [];
+    rooms.forEach(function (r) {
+      if (!r || !r.pts || r.pts.length < 3) return;
+      var inside = false;
+      for (var i = 1; i < 8; i++) {
+        var t = i / 8, x = a.x + (b.x - a.x) * t, y = a.y + (b.y - a.y) * t;
+        if (Sn(x, y, r.pts)) inside = true;
+      }
+      if (!inside) return;
+      var parts = null;
+      try { parts = m$(r.pts, [a.x, a.y], [b.x, b.y]); } catch (e) { parts = null; }
+      if (!parts || !parts[0] || !parts[1]) return;
+      out.push(r);
+    });
+    out.sort(function (p, q) { return (p.area || 0) - (q.area || 0); });
+    return out;
+  }
+  function compOf(room) {
+    try {
+      if (window.__fcProp && Object.prototype.hasOwnProperty.call(window.__fcProp.rooms, ia(G, room))) return window.__fcProp.rooms[ia(G, room)] || "";
+      var ed = (z().roomEdits || {})[ia(G, room)];
+      return ed && ed.compartmentId ? ed.compartmentId : "";
+    } catch (e) { return ""; }
+  }
+  function giveComp(st, roomId, comp, oldId) {
+    if (window.__fcProp) {
+      if (oldId) delete window.__fcProp.rooms[st + "#" + oldId];
+      if (comp) window.__fcProp.rooms[st + "#" + roomId] = comp;
+    }
+    if (!comp) return;
+    var c = z();
+    c.roomEdits = c.roomEdits || {};
+    var k = st + "#" + roomId;
+    var h = c.roomEdits[k] || (c.roomEdits[k] = {});
+    h.compartmentId = comp;
+  }
+  function addWall(a, b) {
+    var bag = wallBag(G);
+    bag.add.push({ id: "W" + Date.now().toString(36), x1: a.x, y1: a.y, x2: b.x, y2: b.y, flag: 1 });
+  }
+  function commitWall(a, b) {
+    if (Math.hypot(b.x - a.x, b.y - a.y) < 0.2) { me("That wall is too short"); return; }
+    var hits = roomsCut(a, b);
+    Ne(function () {
+      var prev = si;
+      si = 1;
+      try {
+        var names = [];
+        hits.forEach(function (r) {
+          var comp = compOf(r), oldId = r.id, res = null;
+          try { res = iS(dt(G, r), [a.x, a.y], [b.x, b.y]); } catch (e) { res = null; }
+          if (!res) return;
+          var add = (z().roomGeo && z().roomGeo[G] && z().roomGeo[G].add) || [];
+          var pair = add.slice(-2);
+          if (pair.length === 2) {
+            var small = pair[1];
+            small.name = (r.name || "Room") + " " + small.no;
+            giveComp(G, pair[0].id, comp, oldId);
+            giveComp(G, small.id, comp, null);
+          }
+          names.push(r.no || r.name || r.id);
+        });
+        addWall(a, b);
+        note(names.length ? "Split " + names.join(", ") + " with a wall on " + G : "Wall on " + G);
+      } finally { si = prev; }
+    });
+    window.__bePt = null;
+    ghost();
+    me(hits.length ? "Wall saved. Room split into two — areas, names and flows follow." : "Wall saved in the project. The building file is unchanged.");
+    try { if (typeof rs !== "undefined" && rs) Bn(); } catch (e) {}
+    render();
+  }
+  function nearestWall(x, y) {
+    var walls = ($e[G] && $e[G].data && $e[G].data.walls) || [];
+    var best = null, bd = 0.45;
+    walls.forEach(function (w) {
+      if (!w || w.length < 4) return;
+      var d = distSeg(x, y, w);
+      if (d < bd) { bd = d; best = w; }
+    });
+    return best;
+  }
+  function dropWall(w, st) {
+    st = st || G;
+    var bag = wallBag(st);
+    var idx = -1;
+    (bag.add || []).forEach(function (a, i) {
+      if (idx >= 0) return;
+      var same = Math.hypot(a.x1 - w[0], a.y1 - w[1]) < 0.03 && Math.hypot(a.x2 - w[2], a.y2 - w[3]) < 0.03;
+      var rev = Math.hypot(a.x1 - w[2], a.y1 - w[3]) < 0.03 && Math.hypot(a.x2 - w[0], a.y2 - w[1]) < 0.03;
+      if (same || rev) idx = i;
+    });
+    if (idx >= 0) bag.add.splice(idx, 1);
+    else {
+      var s = sigOf(w);
+      if (bag.del.indexOf(s) < 0) bag.del.push(s);
+    }
+  }
+  function deleteWallAt(p) {
+    var w = nearestWall(p.x, p.y);
+    if (!w) { me("No wall there"); return; }
+    Ne(function () { dropWall(w); note("Deleted a wall on " + G); });
+    me("Wall removed. Undo brings it back.");
+    render();
+  }
+  function nearestDoor(x, y) {
+    var doors = ($e[G] && $e[G].data && $e[G].data.doors) || [];
+    var best = null, bd = 0.55;
+    doors.forEach(function (d) {
+      if (!d || d.x == null) return;
+      var dist = Math.hypot(d.x - x, d.y - y);
+      if (dist < bd) { bd = dist; best = d; }
+    });
+    return best;
+  }
+  function sideRoom(x, y, ang, sign) {
+    var px = x + Math.cos(ang + sign * Math.PI / 2) * 0.45;
+    var py = y + Math.sin(ang + sign * Math.PI / 2) * 0.45;
+    var r = typeof Ya === "function" ? Ya(px, py) : null;
+    return r ? String(r.no || r.id) : "";
+  }
+  function doorAt(p) {
+    var hit = nearestDoor(p.x, p.y);
+    if (hit) {
+      Ne(function () {
+        var e = edits();
+        var idx = -1;
+        e.doors.add.forEach(function (d, i) { if (d && d.id === hit.id && d.st === G) idx = i; });
+        if (idx >= 0) e.doors.add.splice(idx, 1);
+        else e.doors.del.push({ st: G, id: hit.id });
+        note("Removed door " + (hit.id || "") + " on " + G);
+      });
+      me("Door removed.");
+      render();
+      return;
+    }
+    var w = nearestWall(p.x, p.y);
+    if (!w) { me("Click a wall to add a door, or a door to remove it"); return; }
+    var dx = w[2] - w[0], dy = w[3] - w[1], L = Math.hypot(dx, dy) || 1;
+    var u = Math.max(0.08, Math.min(0.92, ((p.x - w[0]) * dx + (p.y - w[1]) * dy) / (L * L)));
+    var x = +(w[0] + dx * u).toFixed(3), y = +(w[1] + dy * u).toFixed(3);
+    var ang = Math.atan2(dy, dx);
+    var width = Math.min(0.9, Math.max(0.7, L * 0.45));
+    var na = sideRoom(x, y, ang, 1), nb = sideRoom(x, y, ang, -1);
+    var rooms = [];
+    if (na) rooms.push(na);
+    if (nb && nb !== na) rooms.push(nb);
+    Ne(function () {
+      edits().doors.add.push({ id: "D" + Date.now().toString(36), st: G, x: x, y: y, w: +width.toFixed(2), ang: ang, rooms: rooms, ext: rooms.length < 2, added: true });
+      note("Door on " + G + (rooms.length ? " between " + rooms.join(" and ") : ""));
+    });
+    me(rooms.length ? "Door added. A rated wall shows it as T30/RS, T60/RS or T90/RS." : "Door added on the wall.");
+    render();
+  }
+  function mergePair(ka, kb) {
+    var a = Xn(ka), b = Xn(kb);
+    if (!a || !b) { me("Pick two rooms"); return; }
+    if (a.st !== b.st) { me("Rooms on different storeys"); return; }
+    var ring = null;
+    try { ring = h$([a.r.pts, b.r.pts]); } catch (e) { ring = null; }
+    if (!ring) { me("These rooms do not touch"); return; }
+    var big = (a.r.area || 0) >= (b.r.area || 0) ? a.r : b.r;
+    var comp = compOf(big);
+    var ok = false;
+    Ne(function () {
+      var prev = si;
+      si = 1;
+      try {
+        var res = sS([ka, kb]);
+        if (!res) return;
+        ok = true;
+        if (comp) {
+          var add = (z().roomGeo && z().roomGeo[a.st] && z().roomGeo[a.st].add) || [];
+          var neu = add[add.length - 1];
+          if (neu) giveComp(a.st, neu.id, comp, null);
+        }
+        var walls = (($e[a.st] && $e[a.st].data && $e[a.st].data.walls) || []).slice();
+        walls.forEach(function (w) {
+          var mx = (w[0] + w[2]) / 2, my = (w[1] + w[3]) / 2;
+          if (!Sn(mx, my, ring.ring)) return;
+          if (distRing(mx, my, ring.ring) < 0.28) return;
+          dropWall(w, a.st);
+        });
+        note("Merged " + (a.r.no || a.r.id) + " and " + (b.r.no || b.r.id) + " on " + a.st);
+      } finally { si = prev; }
+    });
+    window.__beMerge = null;
+    if (!ok) { me("Could not merge those rooms"); return; }
+    me("Rooms merged. Area and flows are on the remaining room.");
+    try { if (typeof rs !== "undefined" && rs) Bn(); } catch (e) {}
+    render();
+  }
+  function mergeAt(p) {
+    var room = typeof Ya === "function" ? Ya(p.x, p.y) : null;
+    if (!room) { me("Click a room"); return; }
+    var key = dt(G, room);
+    var picked = [];
+    try { picked = [...tt]; } catch (e) { picked = []; }
+    if (!window.__beMerge && picked.length >= 2) { mergePair(picked[0], picked[1]); return; }
+    if (!window.__beMerge) { window.__beMerge = key; me("Now the neighbouring room"); return; }
+    var first = window.__beMerge;
+    window.__beMerge = null;
+    if (first === key) { me("Pick the other room"); window.__beMerge = first; return; }
+    mergePair(first, key);
+  }
+
+  function ghost() {
+    var layer = document.getElementById("beghost");
+    if (!layer) {
+      layer = document.createElement("div");
+      layer.id = "beghost";
+      document.body.appendChild(layer);
+    }
+    if (At !== "bwall" || !window.__bePt || typeof ks === "undefined" || !ks) { layer.innerHTML = ""; return; }
+    var p = null;
+    try { p = Nt(ks, 0); } catch (e) { p = null; }
+    if (!p || typeof jarvis === "undefined" || !jarvis.toScreen) { layer.innerHTML = ""; return; }
+    var q = snap(p.x, p.y);
+    var A = jarvis.toScreen(window.__bePt.x, window.__bePt.y, 0);
+    var B = jarvis.toScreen(q.x, q.y, 0);
+    if (!A || !B) { layer.innerHTML = ""; return; }
+    layer.innerHTML = '<svg width="100%" height="100%"><line x1="' + A[0] + '" y1="' + A[1] + '" x2="' + B[0] + '" y2="' + B[1] + '" stroke="#0d6e86" stroke-width="2"/></svg>';
+  }
+  function doorsOverlay() {
+    var layer = document.getElementById("bedoors");
+    if (!layer) {
+      layer = document.createElement("div");
+      layer.id = "bedoors";
+      layer.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:5";
+      document.body.appendChild(layer);
+    }
+    var doors = ($e[G] && $e[G].data && $e[G].data.doors) || [];
+    if (!doors.length || typeof jarvis === "undefined" || !jarvis.toScreen) { layer.innerHTML = ""; return; }
+    var html = "";
+    doors.forEach(function (d) {
+      if (!d || d.x == null) return;
+      var s = jarvis.toScreen(d.x, d.y, 0);
+      if (!s) return;
+      var ang = d.ang || 0;
+      var w = d.w || 0.9;
+      var x2 = d.x + Math.cos(ang) * w, y2 = d.y + Math.sin(ang) * w;
+      var e = jarvis.toScreen(x2, y2, 0);
+      if (!e) return;
+      html += '<line x1="' + s[0] + '" y1="' + s[1] + '" x2="' + e[0] + '" y2="' + e[1] + '" stroke="#c2185b" stroke-width="3"/>';
+    });
+    layer.innerHTML = html ? '<svg width="100%" height="100%">' + html + "</svg>" : "";
+  }
+
+  function arm(mode) {
+    window.__bePt = null;
+    window.__beMerge = null;
+    var map = { wall: "bwall", del: "bdel", door: "bdoor", merge: "bmerge" };
+    try { Vt(map[mode] || "select"); } catch (e) { At = map[mode] || "select"; }
+    var msg = {
+      wall: "Draw wall: click the start, then the end. Snaps to corners. A wall through a room splits it. Esc cancels.",
+      del: "Delete wall: click the wall. Esc cancels.",
+      door: "Door: click a wall to add one, or click a door to remove it. Esc cancels.",
+      merge: "Merge: click two neighbouring rooms. Esc cancels."
+    };
+    me(msg[mode] || "Building edit");
+    open();
+  }
+  function render() {
+    css();
+    var root = document.getElementById("bedit");
+    if (!root) {
+      root = document.createElement("div");
+      root.id = "bedit";
+      root.innerHTML = '<div class="beh"><b>Edit building</b><span class="sp"></span><button type="button" id="be-x">✕</button></div><div class="beb" id="be-body"></div>';
+      document.body.appendChild(root);
+      root.querySelector("#be-x").onclick = function (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        window.__noPlaceUntil = performance.now() + 500;
+        root.classList.remove("on");
+        try { if (At === "bwall" || At === "bdel" || At === "bdoor" || At === "bmerge") Vt("select"); } catch (e) {}
+      };
+      root.addEventListener("pointerdown", function (ev) { ev.stopPropagation(); window.__noPlaceUntil = performance.now() + 400; });
+    }
+    var body = root.querySelector("#be-body");
+    var mode = At === "bwall" ? "wall" : At === "bdel" ? "del" : At === "bdoor" ? "door" : At === "bmerge" ? "merge" : "";
+    var rows = (z().corrections || []).filter(function (r) { return r && r.result === "edited" && String(r.reason || "").indexOf("Building ·") === 0; }).slice(-8).reverse();
+    body.innerHTML = '<p class="note">Edits stay in the project. A re-import of the same building keeps them. The imported file is not changed.</p>'
+      + '<div class="btns">'
+      + '<button type="button" data-m="wall"' + (mode === "wall" ? ' class="on"' : "") + ">Draw wall</button>"
+      + '<button type="button" data-m="del"' + (mode === "del" ? ' class="on"' : "") + ">Delete wall</button>"
+      + '<button type="button" data-m="merge"' + (mode === "merge" ? ' class="on"' : "") + ">Merge rooms</button>"
+      + '<button type="button" data-m="door"' + (mode === "door" ? ' class="on"' : "") + ">Door</button>"
+      + "</div>"
+      + '<p class="note">Draw wall is two clicks and snaps to existing corners. A wall that crosses a room splits it. Merge only joins neighbours. Doors in a rated wall show as T30/RS.</p>'
+      + (rows.length ? rows.map(function (r) { return '<div class="ed">' + oe(String(r.reason || "").replace(/^Building · /, "")) + "</div>"; }).join("") : '<p class="note">No building edits yet. They are listed in Corrections too.</p>');
+    body.querySelectorAll("[data-m]").forEach(function (b) {
+      b.onclick = function (ev) { ev.preventDefault(); ev.stopPropagation(); arm(b.getAttribute("data-m")); };
+    });
+  }
+  function open() {
+    css();
+    render();
+    var root = document.getElementById("bedit");
+    if (root) root.classList.add("on");
+  }
+  function mountBar() {
+    var t = document.getElementById("toolbar");
+    if (!t || t.querySelector("[data-a=bedit]")) {
+      var have = t && t.querySelector("[data-a=bedit]");
+      if (have) have.classList.toggle("active", At === "bwall" || At === "bdel" || At === "bdoor" || At === "bmerge");
+      return;
+    }
+    var b = document.createElement("button");
+    b.type = "button";
+    b.className = "tool";
+    b.dataset.a = "bedit";
+    b.title = "Edit the building: walls, doors, split and merge. Saved as project edits, not in the import.";
+    b.innerHTML = "<span>Building</span><kbd>I</kbd>";
+    b.onclick = function (ev) { ev.preventDefault(); ev.stopPropagation(); open(); };
+    t.appendChild(b);
+  }
+
+  if (typeof eS === "function") {
+    eS = (function (orig) {
+      return function (t) {
+        var r = orig.apply(this, arguments);
+        try { applyStorey(t); } catch (e) {}
+        return r;
+      };
+    })(eS);
+  }
+  if (typeof $o === "function") {
+    $o = (function (orig) {
+      return function () {
+        if (typeof pt !== "undefined" && pt && pt.pts && pt.pts.length) {
+          var p = [], last = null;
+          pt.pts.forEach(function (q) {
+            if (!q) return;
+            if (last && Math.hypot(q[0] - last[0], q[1] - last[1]) < 0.15) return;
+            p.push(q);
+            last = q;
+          });
+          pt.pts = p;
+          if (p.length < 2) {
+            pt = null;
+            try { rn(Ct); } catch (e) {}
+            try { me("Main line needs at least 2 points — cancelled"); } catch (e2) {}
+            return;
+          }
+        }
+        return orig.apply(this, arguments);
+      };
+    })($o);
+  }
+  if (typeof Vt === "function") {
+    Vt = (function (orig) {
+      return function (t) {
+        if (t !== "bwall") window.__bePt = null;
+        if (t !== "bmerge") window.__beMerge = null;
+        var r = orig.apply(this, arguments);
+        try { mountBar(); } catch (e) {}
+        try { ghost(); } catch (e2) {}
+        return r;
+      };
+    })(Vt);
+  }
+  if (typeof AI === "function") {
+    AI = (function (orig) {
+      return function (t, e) {
+        if (At === "bwall" || At === "bdel" || At === "bdoor" || At === "bmerge") return;
+        return orig.apply(this, arguments);
+      };
+    })(AI);
+  }
+  if (typeof Be === "function") {
+    Be = (function (orig) {
+      return function (t) {
+        var r = orig.apply(this, arguments);
+        try { doorsOverlay(); } catch (e) {}
+        try { ghost(); } catch (e2) {}
+        return r;
+      };
+    })(Be);
+  }
+  if (typeof Ww === "function") {
+    Ww = (function (orig) {
+      return function () {
+        var r = orig.apply(this, arguments);
+        try { doorsOverlay(); ghost(); } catch (e) {}
+        return r;
+      };
+    })(Ww);
+  }
+  if (typeof hs === "function") {
+    hs = (function (orig) {
+      return function () {
+        var r = orig.apply(this, arguments);
+        try { mountBar(); } catch (e) {}
+        return r;
+      };
+    })(hs);
+  }
+  if (ht && ht.domElement) {
+    ht.domElement.addEventListener("pointerdown", function (ev) {
+      if (ev.button !== 0) return;
+      if (At !== "bwall" && At !== "bdel" && At !== "bdoor" && At !== "bmerge") return;
+      if (ev.target !== ht.domElement) return;
+      ev.stopPropagation();
+      var p = null;
+      try { p = Nt(ev, 0); } catch (e) { p = null; }
+      if (!p) return;
+      if (At === "bwall") {
+        var s = snap(p.x, p.y);
+        if (!window.__bePt) { window.__bePt = s; me("Now the second point of the wall"); ghost(); return; }
+        var a = window.__bePt;
+        window.__bePt = null;
+        commitWall(a, s);
+        return;
+      }
+      if (At === "bdel") { deleteWallAt(p); return; }
+      if (At === "bdoor") { doorAt(p); return; }
+      if (At === "bmerge") { mergeAt(p); return; }
+    }, true);
+    addEventListener("pointermove", function () { if (At === "bwall" && window.__bePt) ghost(); });
+  }
+  addEventListener("keydown", function (ev) {
+    if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.shiftKey) return;
+    var ae = document.activeElement;
+    if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return;
+    if (document.getElementById("shpal")) return;
+    if (ev.key === "i" || ev.key === "I") { ev.preventDefault(); open(); }
+  });
+
+  css();
+  try { mountBar(); } catch (e) {}
+  try {
+    var sts = typeof Ji !== "undefined" && Ji && Ji.length ? Ji : Object.keys($e || {}).map(function (id) { return $e[id]; });
+    sts.forEach(function (t) { if (t && t.data) applyStorey(t); });
+  } catch (e) {}
+  try { doorsOverlay(); } catch (e2) {}
+
+  window.beOpen = open;
+  window.beArm = arm;
+  window.beApply = applyStorey;
+})();

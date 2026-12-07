@@ -12,7 +12,7 @@ uu=!0;
 let __pend=null;
 try{__pend=sessionStorage.getItem("jarvis-pending-project")}catch(e){}
 let __skipStart=!1;try{__skipStart=sessionStorage.getItem("jarvis-skip-start")==="1";if(__skipStart)sessionStorage.removeItem("jarvis-skip-start")}catch(e){}
-if(__pend){try{sessionStorage.removeItem("jarvis-pending-project")}catch(e){}try{Rv(__pend)}catch(err){console.error(err);me("Could not open the project: "+err.message)}}else if(Mw.has("continue")&&cE&&Co){try{Rv(Co.text)}catch(err){console.error(err);me("Could not open the autosave: "+err.message)}}else if(__skipStart){try{me("Building imported")}catch(e){}}else if(!Mw.has("fresh")){try{VD()}catch(err){console.error(err)}}else me("New project \u00b7 Project & scope");
+if(__pend){try{sessionStorage.removeItem("jarvis-pending-project")}catch(e){}try{Rv(__pend)}catch(err){console.error(err);me("Could not open the project: "+err.message)}}else if(Mw.has("continue")&&cE&&Co){try{Rv(Co.text)}catch(err){console.error(err);me("Could not open the autosave: "+err.message)}}else if(__skipStart){var __kept=0;try{var __bp=Co&&Co.p&&Co.p.building;if(__bp&&__bp.id&&window.__BUILDING&&__bp.id===window.__BUILDING.id&&Co.text){Rv(Co.text);__kept=1;me("Building re-imported. Project edits kept.")}}catch(err){console.error(err)}if(!__kept)try{me("Building imported")}catch(e){}}else if(!Mw.has("fresh")){try{VD()}catch(err){console.error(err)}}else me("New project \u00b7 Project & scope");
 setTimeout(function(){try{shDropDetected()}catch(e){}},800);
 var rtState=null,rtG=null,rtPick=null,rtGen=0;
 var prState=null;

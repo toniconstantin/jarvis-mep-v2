@@ -26,7 +26,13 @@
       + "#fcomp .btns{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}"
       + "#rooms td.fcc, #rooms th.fcc{min-width:108px}"
       + "#rooms select.fcc{font:inherit;font-size:11px;max-width:140px}"
-      + "#fcov{position:fixed;inset:0;pointer-events:none;z-index:4}";
+      + "#fcov{position:fixed;inset:0;pointer-events:none;z-index:4}"
+      + "#fc-ask{position:fixed;inset:0;z-index:80;background:rgba(15,27,43,.35);display:flex;align-items:center;justify-content:center}"
+      + "#fc-ask .card{width:min(380px,calc(100% - 32px));background:#fff;border-radius:14px;padding:14px 16px;box-shadow:0 16px 40px rgba(20,40,70,.28)}"
+      + "#fc-ask p{margin:6px 0;color:#5b6673}"
+      + "#fc-ask .row{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}"
+      + "#fc-ask button{font:inherit;padding:6px 10px;border-radius:8px;border:1px solid #cfd6df;background:#fff;cursor:pointer}"
+      + "#fc-ask button.go{background:#2f7de1;border-color:#2f7de1;color:#fff}";
     document.head.appendChild(s);
   }
 
@@ -372,12 +378,24 @@
     return best;
   }
   function propose() {
-    if (typeof kcFireReady === "function" && kcFireReady()) {
+    if (window.__fcProp && !(window.__fcProp.comps || []).length) window.__fcProp = null;
+    if (!list().length) sweepDangling();
+    var existing = list().slice();
+    var free = 0;
+    storeys().forEach(function (st) {
+      roomsOf(st).forEach(function (r) { if (r && r.c && !idOf(st, r)) free++; });
+    });
+    if (existing.length && !free) {
       me("Compartments already exist. Delete them if you want a fresh proposal.");
       open();
       return;
     }
+    var filling = existing.length > 0;
     var comps = [], rooms = {}, walls = [], shafts = {}, colorN = 0;
+    if (filling) existing.forEach(function (c) {
+      comps.push({ id: c.id, name: c.name, rating: c.rating, color: c.color, kind: c.kind || "" });
+      colorN++;
+    });
     function add(id, name, rating, kind) {
       var n = id, i = 2;
       while (comps.some(function (c) { return c.id === n; })) { n = id + "-" + i; i++; }
@@ -386,7 +404,7 @@
     }
     var stairs = [], shaftsR = [], plain = {};
     storeys().forEach(function (st) {
-      roomsOf(st).filter(function (r) { return r && r.c; }).forEach(function (r) {
+      roomsOf(st).filter(function (r) { return r && r.c && !(filling && idOf(st, r)); }).forEach(function (r) {
         var it = { st: st, room: r, box: polyBox(r) };
         var k = cls(r);
         if (k === "stair") stairs.push(it);
@@ -404,6 +422,7 @@
     });
     (z().shafts || []).forEach(function (sh) {
       if (!sh || sh.status === "ignored") return;
+      if (filling && sh.compartmentId) { shafts[sh.id] = sh.compartmentId; return; }
       shafts[sh.id] = add("BA-" + sh.id, sh.name || ("Shaft " + sh.id), 90, "shaft");
     });
     storeys().forEach(function (st) {
@@ -418,22 +437,29 @@
       });
       var left = (plain[st] || []).filter(function (it) { return !rooms[ia(st, it.room)]; });
       if (!left.length) return;
-      var storeyId = add("BA-" + st, st, 90, "storey");
+      var have = filling && comps.filter(function (c) { return c.kind === "storey" && (c.id === "BA-" + st || c.name === st); })[0];
+      var storeyId = have ? have.id : add("BA-" + st, st, 90, "storey");
       left.forEach(function (it) { rooms[ia(st, it.room)] = storeyId; });
     });
     storeys().forEach(function (st) {
       var rs = roomsOf(st).filter(function (r) { return r && r.c; });
       adjacency(st, rs).forEach(function (seg) {
-        var ida = rooms[ia(st, seg.roomA)], idb = rooms[ia(st, seg.roomB)];
+        var ida = rooms[ia(st, seg.roomA)] || (filling ? idOf(st, seg.roomA) : "");
+        var idb = rooms[ia(st, seg.roomB)] || (filling ? idOf(st, seg.roomB) : "");
         if (!ida || ida !== idb) return;
         var ca = cls(seg.roomA), cb = cls(seg.roomB);
         if ((ca === "corridor") === (cb === "corridor")) return;
+        var mx = (seg.a[0] + seg.b[0]) / 2, my = (seg.a[1] + seg.b[1]) / 2;
+        var dup = (z().fireWalls || []).some(function (w) {
+          return w && w.st === st && Math.hypot(((w.a && w.a[0]) || 0) + ((w.b && w.b[0]) || 0) - 2 * mx, ((w.a && w.a[1]) || 0) + ((w.b && w.b[1]) || 0) - 2 * my) < 0.8;
+        }) || walls.some(function (w) { return w.st === st && Math.hypot(w.a[0] + w.b[0] - 2 * mx, w.a[1] + w.b[1] - 2 * my) < 0.8; });
+        if (dup) return;
         walls.push({ id: "fw-" + st + "-" + walls.length, st: st, a: seg.a, b: seg.b, kind: "flur", rating: 30, noA: seg.noA, noB: seg.noB, source: "proposal" });
       });
     });
     window.__fcProp = { comps: comps, rooms: rooms, walls: walls, shafts: shafts };
     segCache.key = "";
-    me("Proposal only — edit the list, then accept. Nothing is written yet.");
+    me(filling ? "Proposal for the rooms left unassigned. Accept writes it. Nothing else changes yet." : "Proposal only — edit the list, then accept. Nothing is written yet.");
     open();
     try { Bn(); } catch (e) {}
     try { Cv(); } catch (e) {}
@@ -506,51 +532,97 @@
       else hit.resistanceMin = val === "" || !isFinite(+val) ? null : Math.round(+val);
     });
   }
-  function reassignFrom(id, write) {
-    var moved = 0, orphan = 0;
+  function roomsOfComp(id) {
+    var n = 0;
     storeys().forEach(function (st) {
-      var back = storeyCompId(st, id);
-      roomsOf(st).forEach(function (r) {
-        if (!r || idOf(st, r) !== id) return;
-        if (back && back !== id) { write(st, r, back); moved++; }
-        else { write(st, r, ""); orphan++; }
-      });
+      roomsOf(st).forEach(function (r) { if (r && idOf(st, r) === id) n++; });
     });
-    return { moved: moved, orphan: orphan };
+    return n;
   }
-  function delComp(id) {
+  function sweepDangling() {
+    if ((list() || []).length) return;
+    if (window.__fcProp) return;
+    var ed = z().roomEdits || {};
+    Object.keys(ed).forEach(function (k) {
+      if (!ed[k] || !ed[k].compartmentId) return;
+      delete ed[k].compartmentId;
+      if (!Object.keys(ed[k]).length) delete ed[k];
+    });
+    (z().shafts || []).forEach(function (s) { if (s && s.compartmentId) delete s.compartmentId; });
+  }
+  function applyDel(id, mode) {
+    var into = mode && mode.into || "";
+    function write(st, r) {
+      if (idOf(st, r) !== id) return;
+      writeRoom(st, r, into);
+    }
     if (window.__fcProp) {
       var p = window.__fcProp;
-      var stat = reassignFrom(id, function (st, r, nid) { writeRoom(st, r, nid); });
+      storeys().forEach(function (st) { roomsOf(st).forEach(function (r) { if (r) write(st, r); }); });
       p.comps = p.comps.filter(function (c) { return c.id !== id; });
-      if (p.shafts) Object.keys(p.shafts).forEach(function (k) { if (p.shafts[k] === id) delete p.shafts[k]; });
+      if (p.shafts) Object.keys(p.shafts).forEach(function (k) { if (p.shafts[k] === id) { if (into) p.shafts[k] = into; else delete p.shafts[k]; } });
+      if (!(p.comps || []).length) window.__fcProp = null;
       segCache.key = "";
-      me(stat.orphan ? "Rooms with no storey compartment left are unassigned." : "Rooms went back to the storey compartment.");
+      me(into ? "Rooms merged into " + into + "." : "Rooms left unassigned. Propose compartments can fill them again.");
       render();
       try { Bn(); } catch (e) {}
       try { Cv(); } catch (e2) {}
       return;
     }
-    var note = "";
     Ne(function () {
-      var stat = reassignFrom(id, function (st, r, nid) {
-        var c = z();
-        c.roomEdits = c.roomEdits || {};
-        var key = ia(st, r);
-        var h = c.roomEdits[key] || (c.roomEdits[key] = {});
-        if (!nid) delete h.compartmentId;
-        else h.compartmentId = nid;
-        if (!Object.keys(h).length) delete c.roomEdits[key];
-      });
+      storeys().forEach(function (st) { roomsOf(st).forEach(function (r) { if (r) write(st, r); }); });
       var c = z();
       c.compartments = (c.compartments || []).filter(function (x) { return x.id !== id; });
-      (c.shafts || []).forEach(function (s) { if (s && s.compartmentId === id) delete s.compartmentId; });
-      note = stat.orphan ? "Rooms with no storey compartment left are unassigned." : "Rooms went back to the storey compartment.";
+      (c.shafts || []).forEach(function (s) {
+        if (!s || s.compartmentId !== id) return;
+        if (into) s.compartmentId = into;
+        else delete s.compartmentId;
+      });
     });
-    if (note) me(note);
+    sweepDangling();
+    me(into ? "Rooms merged into " + into + "." : "Rooms left unassigned. Propose compartments can fill them again.");
     render();
     try { Bn(); } catch (e) {}
   }
+  function askDelete(id) {
+    var n = roomsOfComp(id);
+    if (!n) { applyDel(id, { leave: true }); return; }
+    var old = document.getElementById("fc-ask");
+    if (old) old.remove();
+    var others = list().filter(function (c) { return c.id !== id; });
+    var rec = recOf(id);
+    var prefer = "";
+    storeys().forEach(function (st) {
+      if (prefer) return;
+      var hit = others.filter(function (c) { return c.kind === "storey" && (c.id === "BA-" + st || c.name === st); })[0];
+      if (hit) prefer = hit.id;
+    });
+    if (!prefer && others.length) prefer = others[0].id;
+    var root = document.createElement("div");
+    root.id = "fc-ask";
+    root.innerHTML = '<div class="card"><b>Delete ' + oe((rec && rec.name) || id) + '?</b>'
+      + '<p>' + n + ' room' + (n === 1 ? '' : 's') + ' ' + (n === 1 ? 'is' : 'are') + ' in this compartment.</p>'
+      + (others.length ? '<label class="note">Merge rooms into <select id="fc-ask-into">' + others.map(function (c) {
+        return '<option value="' + oe(c.id) + '"' + (c.id === prefer ? ' selected' : '') + '>' + oe(c.name || c.id) + '</option>';
+      }).join('') + '</select></label>' : '<p>No other compartment to merge into.</p>')
+      + '<div class="row">'
+      + (others.length ? '<button type="button" class="go" id="fc-ask-merge">Merge rooms into …</button>' : '')
+      + '<button type="button" id="fc-ask-leave">Leave unassigned</button>'
+      + '<button type="button" id="fc-ask-no">Cancel</button></div></div>';
+    document.body.appendChild(root);
+    root.addEventListener("pointerdown", function (ev) { ev.stopPropagation(); });
+    function close() { root.remove(); }
+    var merge = root.querySelector("#fc-ask-merge");
+    if (merge) merge.onclick = function () {
+      var sel = root.querySelector("#fc-ask-into");
+      var into = sel ? sel.value : "";
+      close();
+      if (into) applyDel(id, { into: into });
+    };
+    root.querySelector("#fc-ask-leave").onclick = function () { close(); applyDel(id, { leave: true }); };
+    root.querySelector("#fc-ask-no").onclick = close;
+  }
+  function delComp(id) { askDelete(id); }
   function arm(id) {
     window.__fcBrush = id;
     var r = recOf(id);
@@ -863,7 +935,7 @@
     html += '<label class="pin"><input type="checkbox" id="fc-show"' + (show ? " checked" : "") + '> Colours and walls on the plan</label>';
     html += '<label class="pin"><input type="checkbox" id="fc-slab"' + (slabOn() ? " checked" : "") + '> Slabs between storeys rated <input id="fc-slabmin" type="number" min="0" step="30" style="width:64px" value="' + slabMin() + '"> min</label>';
     html += '<div class="btns"><button type="button" id="fc-add">Add compartment</button>' + (pending ? "" : '<button type="button" id="fc-prop">Propose compartments</button>') + '</div>';
-    html += '<p class="note">Stairwells and shafts are one compartment through every storey, with F90 walls. Necessary corridors stay Flurwand F30 inside the storey. Deleting a compartment puts its rooms back on the storey.</p>';
+    html += '<p class="note">Stairwells and shafts are one compartment through every storey, with F90 walls. Necessary corridors stay Flurwand F30 inside the storey. Deleting a compartment asks whether its rooms move or stay unassigned.</p>';
     if (!comps.length) html += '<p class="note">No compartments yet.</p>';
     comps.forEach(function (c) {
       html += '<div class="fcr" data-id="' + oe(c.id) + '"><i style="background:' + oe(c.color || "#ccc") + '"></i>'
