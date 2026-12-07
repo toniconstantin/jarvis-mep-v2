@@ -58,9 +58,12 @@
     return null;
   }
   function cls(room) {
-    var n = String(room && room.name || "");
-    if (/schacht|\bshaft\b/i.test(n)) return "shaft";
-    if (/treppenraum|treppenhaus|\bstair/i.test(n)) return "stair";
+    var n = String((room && room.name) || "") + " " + String((room && room.no) || "");
+    var low = n.toLowerCase();
+    if (/schacht|\bshaft\b/.test(low)) return "shaft";
+    if (/aufzug|\blift\b|fahrstuhl/.test(low) && !/treppe|treppenraum|treppenhaus|\bstair|\btrh\b/.test(low)) return "shaft";
+    if (/treppe|treppenraum|treppenhaus|\bstair|\btrh\b/.test(low)) return "stair";
+    if (typeof isStairOrLift === "function" && isStairOrLift(room)) return "stair";
     if (/\bflur\b|\bcorridor\b|\bkorridor\b|\bgang\b|notwendiger?\s*flur|necessary corridor/i.test(n)) return "corridor";
     return "room";
   }
@@ -163,7 +166,8 @@
   }
   function ratedSegments() {
     var p = window.__fcProp;
-    var key = (window.__kcXiRev || 0) + "|" + (p ? p.comps.length + ":" + Object.keys(p.rooms).length + ":" + (p.walls || []).length : "0") + "|" + ((z().fireWalls || []).length);
+    var shKey = (z().shafts || []).map(function (s) { return (s && s.id) + ":" + ((p && p.shafts && p.shafts[s.id]) || (s && s.compartmentId) || ""); }).join(",");
+    var key = (window.__kcXiRev || 0) + "|" + (p ? p.comps.length + ":" + Object.keys(p.rooms).length + ":" + (p.walls || []).length : "0") + "|" + ((z().fireWalls || []).length) + "|" + shKey;
     if (segCache.key === key) return segCache.list;
     var listS = [];
     storeys().forEach(function (st) {
@@ -173,7 +177,26 @@
         var ca = recOf(ida), cb = recOf(idb);
         var ra = ca && ca.rating != null && isFinite(+ca.rating) ? +ca.rating : null;
         var rb = cb && cb.rating != null && isFinite(+cb.rating) ? +cb.rating : null;
-        listS.push({ st: st, a: seg.a, b: seg.b, idA: ida, idB: idb, noA: seg.noA, noB: seg.noB, rating: ra == null || rb == null ? null : Math.max(ra, rb), kind: "boundary", needs: ra == null || rb == null });
+        var kind = "boundary";
+        if ((ca && ca.kind) === "stair" || (cb && cb.kind) === "stair") kind = "treppenraum";
+        else if ((ca && ca.kind) === "shaft" || (cb && cb.kind) === "shaft") kind = "schacht";
+        listS.push({ st: st, a: seg.a, b: seg.b, idA: ida, idB: idb, noA: seg.noA, noB: seg.noB, rating: ra == null || rb == null ? null : Math.max(ra, rb), kind: kind, needs: ra == null || rb == null });
+      });
+    });
+    (z().shafts || []).forEach(function (sh) {
+      if (!sh || sh.status === "ignored" || !sh.outline || sh.outline.length < 3) return;
+      var cid = (p && p.shafts && p.shafts[sh.id]) || sh.compartmentId || "";
+      if (!cid) return;
+      var rec = recOf(cid);
+      var rating = rec && rec.rating != null && isFinite(+rec.rating) ? +rec.rating : 90;
+      var sts = sh.storeys && sh.storeys.length ? sh.storeys : storeys();
+      sts.forEach(function (st) {
+        var o = sh.outline;
+        for (var i = 0; i < o.length; i++) {
+          var a = o[i], b = o[(i + 1) % o.length];
+          if (!a || !b || Math.hypot(b[0] - a[0], b[1] - a[1]) < 0.2) continue;
+          listS.push({ st: st, a: [+a[0], +a[1]], b: [+b[0], +b[1]], idA: cid, idB: cid, rating: rating, kind: "schacht", needs: false });
+        }
       });
     });
     function pushW(w) {
@@ -298,6 +321,56 @@
     return out;
   }
 
+  function polyBox(room) {
+    var pts = (room && room.pts) || [];
+    var x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    if (!pts.length && room && room.c) {
+      return { x0: room.c[0] - 0.3, y0: room.c[1] - 0.3, x1: room.c[0] + 0.3, y1: room.c[1] + 0.3 };
+    }
+    for (var i = 0; i < pts.length; i++) {
+      x0 = Math.min(x0, pts[i][0]); y0 = Math.min(y0, pts[i][1]);
+      x1 = Math.max(x1, pts[i][0]); y1 = Math.max(y1, pts[i][1]);
+    }
+    return { x0: x0, y0: y0, x1: x1, y1: y1 };
+  }
+  function boxOverlap(a, b) {
+    var x = Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0));
+    var y = Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0));
+    return x * y;
+  }
+  function clusterVertical(items) {
+    var groups = [];
+    items.forEach(function (it) {
+      var hit = null;
+      for (var i = 0; i < groups.length; i++) {
+        var g = groups[i];
+        if (g.some(function (o) { return o.st === it.st; })) continue;
+        if (g.some(function (o) { return boxOverlap(o.box, it.box) > 1; })) { hit = g; break; }
+      }
+      if (hit) hit.push(it);
+      else groups.push([it]);
+    });
+    return groups;
+  }
+  function storeyCompId(st, exceptId) {
+    var comps = list().filter(function (c) { return c && c.id !== exceptId; });
+    var named = comps.filter(function (c) {
+      return c.kind === "storey" && (c.id === "BA-" + st || c.name === st);
+    })[0];
+    if (named) return named.id;
+    var counts = {};
+    roomsOf(st).forEach(function (r) {
+      if (!r || !r.c) return;
+      var id = idOf(st, r);
+      if (!id || id === exceptId) return;
+      var rec = recOf(id);
+      if (rec && (rec.kind === "stair" || rec.kind === "shaft")) return;
+      counts[id] = (counts[id] || 0) + 1;
+    });
+    var best = "", n = 0;
+    Object.keys(counts).forEach(function (id) { if (counts[id] > n) { n = counts[id]; best = id; } });
+    return best;
+  }
   function propose() {
     if (typeof kcFireReady === "function" && kcFireReady()) {
       me("Compartments already exist. Delete them if you want a fresh proposal.");
@@ -306,39 +379,50 @@
     }
     var comps = [], rooms = {}, walls = [], shafts = {}, colorN = 0;
     function add(id, name, rating, kind) {
-      comps.push({ id: id, name: name, rating: rating, color: COLORS[colorN++ % COLORS.length], kind: kind });
-      return id;
+      var n = id, i = 2;
+      while (comps.some(function (c) { return c.id === n; })) { n = id + "-" + i; i++; }
+      comps.push({ id: n, name: name, rating: rating, color: COLORS[colorN++ % COLORS.length], kind: kind });
+      return n;
     }
+    var stairs = [], shaftsR = [], plain = {};
+    storeys().forEach(function (st) {
+      roomsOf(st).filter(function (r) { return r && r.c; }).forEach(function (r) {
+        var it = { st: st, room: r, box: polyBox(r) };
+        var k = cls(r);
+        if (k === "stair") stairs.push(it);
+        else if (k === "shaft") shaftsR.push(it);
+        else (plain[st] || (plain[st] = [])).push(it);
+      });
+    });
+    clusterVertical(stairs).forEach(function (g, i) {
+      var id = add(i ? "BA-TR-" + (i + 1) : "BA-TR", i ? "Treppenraum " + (i + 1) : "Treppenraum", 90, "stair");
+      g.forEach(function (it) { rooms[ia(it.st, it.room)] = id; });
+    });
+    clusterVertical(shaftsR).forEach(function (g, i) {
+      var id = add(i ? "BA-SH-" + (i + 1) : "BA-SH", i ? "Schacht " + (i + 1) : "Schacht", 90, "shaft");
+      g.forEach(function (it) { rooms[ia(it.st, it.room)] = id; });
+    });
     (z().shafts || []).forEach(function (sh) {
       if (!sh || sh.status === "ignored") return;
-      shafts[sh.id] = add("BA-" + sh.id, sh.name || sh.id, 90, "shaft");
+      shafts[sh.id] = add("BA-" + sh.id, sh.name || ("Shaft " + sh.id), 90, "shaft");
+    });
+    storeys().forEach(function (st) {
+      (plain[st] || []).forEach(function (it) {
+        var taken = "";
+        (z().shafts || []).forEach(function (sh) {
+          if (taken || !sh || !shafts[sh.id] || !sh.outline || sh.outline.length < 3) return;
+          if (sh.storeys && sh.storeys.length && sh.storeys.indexOf(st) < 0) return;
+          if (Sn(it.room.c[0], it.room.c[1], sh.outline)) taken = shafts[sh.id];
+        });
+        if (taken) rooms[ia(st, it.room)] = taken;
+      });
+      var left = (plain[st] || []).filter(function (it) { return !rooms[ia(st, it.room)]; });
+      if (!left.length) return;
+      var storeyId = add("BA-" + st, st, 90, "storey");
+      left.forEach(function (it) { rooms[ia(st, it.room)] = storeyId; });
     });
     storeys().forEach(function (st) {
       var rs = roomsOf(st).filter(function (r) { return r && r.c; });
-      var shaftRoom = {};
-      (z().shafts || []).forEach(function (sh) {
-        if (!sh || !shafts[sh.id] || !sh.outline || sh.outline.length < 3) return;
-        if (sh.storeys && sh.storeys.length && sh.storeys.indexOf(st) < 0) return;
-        rs.forEach(function (r) { if (Sn(r.c[0], r.c[1], sh.outline)) shaftRoom[r.id] = shafts[sh.id]; });
-      });
-      var stairs = [], named = [], plain = false;
-      rs.forEach(function (r) {
-        if (shaftRoom[r.id]) return;
-        var k = cls(r);
-        if (k === "stair") stairs.push(r);
-        else if (k === "shaft") named.push(r);
-        else plain = true;
-      });
-      var storeyId = plain ? add("BA-" + st, st, 90, "storey") : null;
-      var stairId = stairs.length ? add("BA-" + st + "-TR", st + " Treppenraum", 90, "stair") : null;
-      var shaftId = named.length ? add("BA-" + st + "-SH", st + " Schacht", 90, "shaft") : null;
-      rs.forEach(function (r) {
-        var key = ia(st, r);
-        if (shaftRoom[r.id]) rooms[key] = shaftRoom[r.id];
-        else if (cls(r) === "stair" && stairId) rooms[key] = stairId;
-        else if (cls(r) === "shaft" && shaftId) rooms[key] = shaftId;
-        else if (storeyId) rooms[key] = storeyId;
-      });
       adjacency(st, rs).forEach(function (seg) {
         var ida = rooms[ia(st, seg.roomA)], idb = rooms[ia(st, seg.roomB)];
         if (!ida || ida !== idb) return;
@@ -422,30 +506,48 @@
       else hit.resistanceMin = val === "" || !isFinite(+val) ? null : Math.round(+val);
     });
   }
+  function reassignFrom(id, write) {
+    var moved = 0, orphan = 0;
+    storeys().forEach(function (st) {
+      var back = storeyCompId(st, id);
+      roomsOf(st).forEach(function (r) {
+        if (!r || idOf(st, r) !== id) return;
+        if (back && back !== id) { write(st, r, back); moved++; }
+        else { write(st, r, ""); orphan++; }
+      });
+    });
+    return { moved: moved, orphan: orphan };
+  }
   function delComp(id) {
     if (window.__fcProp) {
       var p = window.__fcProp;
+      var stat = reassignFrom(id, function (st, r, nid) { writeRoom(st, r, nid); });
       p.comps = p.comps.filter(function (c) { return c.id !== id; });
-      Object.keys(p.rooms).forEach(function (k) { if (p.rooms[k] === id) delete p.rooms[k]; });
       if (p.shafts) Object.keys(p.shafts).forEach(function (k) { if (p.shafts[k] === id) delete p.shafts[k]; });
       segCache.key = "";
+      me(stat.orphan ? "Rooms with no storey compartment left are unassigned." : "Rooms went back to the storey compartment.");
       render();
       try { Bn(); } catch (e) {}
       try { Cv(); } catch (e2) {}
       return;
     }
+    var note = "";
     Ne(function () {
+      var stat = reassignFrom(id, function (st, r, nid) {
+        var c = z();
+        c.roomEdits = c.roomEdits || {};
+        var key = ia(st, r);
+        var h = c.roomEdits[key] || (c.roomEdits[key] = {});
+        if (!nid) delete h.compartmentId;
+        else h.compartmentId = nid;
+        if (!Object.keys(h).length) delete c.roomEdits[key];
+      });
       var c = z();
       c.compartments = (c.compartments || []).filter(function (x) { return x.id !== id; });
-      var ed = c.roomEdits || {};
-      Object.keys(ed).forEach(function (k) {
-        if (ed[k] && ed[k].compartmentId === id) {
-          delete ed[k].compartmentId;
-          if (!Object.keys(ed[k]).length) delete ed[k];
-        }
-      });
       (c.shafts || []).forEach(function (s) { if (s && s.compartmentId === id) delete s.compartmentId; });
+      note = stat.orphan ? "Rooms with no storey compartment left are unassigned." : "Rooms went back to the storey compartment.";
     });
+    if (note) me(note);
     render();
     try { Bn(); } catch (e) {}
   }
@@ -559,6 +661,34 @@
   function screen(x, y) {
     try { return window.jarvis && jarvis.toScreen ? jarvis.toScreen(x, y) : null; } catch (e) { return null; }
   }
+  function damperTodos() {
+    if (window.__fcProp) return [];
+    if (typeof kcFireReady !== "function" || !kcFireReady()) return [];
+    if (typeof kcEval001 !== "function" || typeof kcFireCrossings !== "function") return [];
+    var dampers = [], crosses = [];
+    try { dampers = kcDampers(); crosses = kcFireCrossings() || []; } catch (e) { return []; }
+    var out = [], seen = {};
+    crosses.forEach(function (c) {
+      if (!c || !c.st || !c.seg) return;
+      var it = null;
+      try { it = kcEval001(c, dampers); } catch (e) { it = null; }
+      if (!it || it.status !== "FAIL") return;
+      var sig = c.st + "|" + c.seg + "|" + Math.round((c.t == null ? 0.5 : c.t) * 20);
+      if (seen[sig]) return;
+      seen[sig] = 1;
+      out.push({ st: c.st, seg: c.seg, t: c.t == null ? 0.5 : c.t, x: c.x, y: c.y, label: c.label || "FIRE-001" });
+    });
+    return out;
+  }
+  function acceptDampers() {
+    var listD = damperTodos();
+    if (!listD.length) { me("No duct crossing needs a damper"); return; }
+    if (typeof fe !== "undefined" && fe && fe.kind === "model") { me("Accept or reject the open preview first"); return; }
+    Ne(function () { listD.forEach(function (c) { kcPlaceManual(c.st, c.seg, c.t); }); });
+    me(listD.length + " fire damper" + (listD.length === 1 ? "" : "s") + " placed. FIRE-001 reads them once they sit in the wall.");
+    render();
+    overlay();
+  }
   function overlay() {
     var layer = document.getElementById("fcov");
     if (!layer) {
@@ -567,7 +697,9 @@
       document.body.appendChild(layer);
     }
     var segs = ratedSegments().filter(function (s) { return s.st === G; });
-    if (!show || !segs.length) { layer.innerHTML = ""; return; }
+    var todos = [];
+    try { todos = damperTodos().filter(function (d) { return d.st === G; }); } catch (e) { todos = []; }
+    if (!show || (!segs.length && !todos.length)) { layer.innerHTML = ""; return; }
     var lines = "", labels = "";
     segs.forEach(function (s) {
       var p = screen(s.a[0], s.a[1]), q = screen(s.b[0], s.b[1]);
@@ -576,7 +708,7 @@
       var w = s.kind === "brandwand" ? 4 : 2.5;
       lines += '<line x1="' + p[0] + '" y1="' + p[1] + '" x2="' + q[0] + '" y2="' + q[1] + '" stroke="' + col + '" stroke-width="' + w + '" stroke-linecap="round"/>';
       var mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2;
-      var text = s.manual ? ((KINDS[s.kind] ? KINDS[s.kind][0] : s.kind) + " " + fLabel(s.rating)) : fLabel(s.rating);
+      var text = s.manual ? ((KINDS[s.kind] ? KINDS[s.kind][0] : s.kind) + " " + fLabel(s.rating)) : ((s.kind === "treppenraum" ? "Treppenraum " : s.kind === "schacht" ? "Schacht " : "") + fLabel(s.rating));
       labels += '<div style="position:absolute;left:' + mx + 'px;top:' + my + 'px;transform:translate(-50%,-50%);background:#fff;border:1px solid ' + col + ';border-radius:6px;padding:0 4px;font:10px/1.4 system-ui;color:#1b2430">' + oe(text) + '</div>';
     });
     doorsOf(G).forEach(function (d) {
@@ -593,6 +725,12 @@
       var p = screen(d.x, d.y);
       if (!p) return;
       labels += '<div style="position:absolute;left:' + p[0] + 'px;top:' + p[1] + 'px;transform:translate(-50%,-140%);background:#1b2430;color:#fff;border-radius:6px;padding:1px 5px;font:700 10px/1.4 system-ui">' + oe(tag(hit.rating)) + '</div>';
+    });
+    todos.forEach(function (d) {
+      if (d.x == null) return;
+      var p = screen(d.x, d.y);
+      if (!p) return;
+      labels += '<div style="position:absolute;left:' + p[0] + 'px;top:' + p[1] + 'px;transform:translate(-50%,-50%);background:#fff7e8;border:1px dashed #e0592a;color:#9a3412;border-radius:6px;padding:1px 5px;font:700 10px/1.4 system-ui">BSK</div>';
     });
     layer.innerHTML = '<svg width="100%" height="100%" style="position:absolute;inset:0">' + lines + '</svg>' + labels;
   }
@@ -725,7 +863,7 @@
     html += '<label class="pin"><input type="checkbox" id="fc-show"' + (show ? " checked" : "") + '> Colours and walls on the plan</label>';
     html += '<label class="pin"><input type="checkbox" id="fc-slab"' + (slabOn() ? " checked" : "") + '> Slabs between storeys rated <input id="fc-slabmin" type="number" min="0" step="30" style="width:64px" value="' + slabMin() + '"> min</label>';
     html += '<div class="btns"><button type="button" id="fc-add">Add compartment</button>' + (pending ? "" : '<button type="button" id="fc-prop">Propose compartments</button>') + '</div>';
-    html += '<p class="note">Paint brushes rooms on the plan, like zones. Esc leaves the brush. Walls between two compartments take the higher rating. Necessary corridors are Flurwand F30 inside the storey.</p>';
+    html += '<p class="note">Stairwells and shafts are one compartment through every storey, with F90 walls. Necessary corridors stay Flurwand F30 inside the storey. Deleting a compartment puts its rooms back on the storey.</p>';
     if (!comps.length) html += '<p class="note">No compartments yet.</p>';
     comps.forEach(function (c) {
       html += '<div class="fcr" data-id="' + oe(c.id) + '"><i style="background:' + oe(c.color || "#ccc") + '"></i>'
@@ -736,6 +874,9 @@
         + '<button type="button" data-fn="del" title="Delete">✕</button></div>';
     });
     var nw = (z().fireWalls || []).length + (pending ? (window.__fcProp.walls || []).length : 0);
+    var nd = 0;
+    try { nd = damperTodos().length; } catch (e) { nd = 0; }
+    if (nd) html += '<div class="btns"><button type="button" class="go" id="fc-damp">Accept ' + nd + ' proposed damper' + (nd === 1 ? "" : "s") + '</button></div><p class="note">FIRE-001: a duct through a rated wall or slab needs a damper. The mark on the plan is only a proposal until you accept it.</p>';
     html += '<p class="note">' + nw + ' marked wall' + (nw === 1 ? "" : "s") + ' (exceptions and corridor walls).</p>';
     html += '<div class="btns"><span class="note">Mark a wall:</span>'
       + '<button type="button" data-mark="flur">Flurwand F30</button>'
@@ -747,6 +888,7 @@
     var rej = body.querySelector("#fc-rej"); if (rej) rej.onclick = discard;
     var add = body.querySelector("#fc-add"); if (add) add.onclick = function () { addComp(); try { Bn(); } catch (e) {} };
     var pr = body.querySelector("#fc-prop"); if (pr) pr.onclick = propose;
+    var damp = body.querySelector("#fc-damp"); if (damp) damp.onclick = acceptDampers;
     var sh = body.querySelector("#fc-show");
     if (sh) sh.onchange = function () { show = sh.checked; try { Cv(); } catch (e) {} overlay(); };
     var sb = body.querySelector("#fc-slab");
@@ -858,6 +1000,40 @@
     addEventListener("pointerup", function () { if (At === "fcomp") strokeUp(); });
   }
 
+  if (typeof kcEval001 === "function") {
+    kcEval001 = (function (orig) {
+      return function (cross, dampers) {
+        var it = orig(cross, dampers);
+        if (it && it.status === "FAIL" && cross && cross.st && cross.seg && String(it.text || "").indexOf("damper proposed") < 0) it.text += " · damper proposed";
+        return it;
+      };
+    })(kcEval001);
+  }
+  addEventListener("keydown", function (ev) {
+    var pal = document.getElementById("shpal");
+    var ae = document.activeElement;
+    var field = ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName);
+    if (pal && (ev.key === "Escape" || ev.key === "Esc")) {
+      try { shPalClose(); } catch (e) {}
+      ev.preventDefault();
+      ev.stopPropagation();
+      return;
+    }
+    if (!pal && !field) return;
+    if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    if (ev.key === "Escape" || ev.key === "Esc") return;
+    var inp = pal ? document.getElementById("shpalq") : null;
+    if (pal && inp && ae !== inp) {
+      inp.focus();
+      if (ev.key && ev.key.length === 1) {
+        inp.value += ev.key;
+        try { inp.dispatchEvent(new Event("input", { bubbles: true })); } catch (e) {}
+      }
+      ev.preventDefault();
+      ev.stopPropagation();
+    }
+  }, true);
+
   window.fcOpen = open;
   window.fcPropose = propose;
   window.fcAccept = accept;
@@ -867,5 +1043,7 @@
   window.fcRatedSegments = ratedSegments;
   window.fcDoorTags = doorTags;
   window.fcClass = cls;
+  window.fcDamperTodos = damperTodos;
+  window.fcAcceptDampers = acceptDampers;
   window.__fcShow = function (v) { if (v != null) { show = !!v; try { Cv(); } catch (e) {} overlay(); } return show; };
 })();

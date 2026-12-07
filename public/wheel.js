@@ -79,8 +79,11 @@
     s.textContent = `
 body.wheel-on #hint,body.wheel-on #dock{display:none!important}
 body.wheel-on #toolbar{display:flex!important}
-body.wheel-on #top{left:12px;top:12px;max-width:none}
-body.wheel-on #top>button:not(#jarvisbtn){display:none!important}
+body.wheel-on #top{left:12px;top:12px;max-width:calc(100vw - 24px);z-index:37;display:flex!important;flex-wrap:nowrap;overflow-x:auto}
+body.jopen #top{max-width:calc(100vw - 450px)}
+body.wheel-on #top>button{display:inline-flex!important;align-items:center;gap:4px;min-width:28px;min-height:28px;height:auto!important;width:auto!important;padding:4px 8px!important;font:700 12px/1 system-ui,sans-serif;flex:none}
+body.wheel-on #top>button svg{width:16px!important;height:16px!important;display:block!important;flex:none}
+body.wheel-on #top>button::after{content:attr(data-lbl);font-size:12px;font-weight:700}
 body.wheel-on #storeys{bottom:48px}
 body.wheel-on #top .brand{cursor:grab}
 .w-user-closed{display:none!important}
