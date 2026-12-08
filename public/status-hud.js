@@ -35,7 +35,7 @@
 #qhud button.qidle{color:#8a94a3}
 #qhud button.qidle b{font-weight:600}
 #qtip{position:fixed;z-index:80;max-width:280px;background:#1b2430;color:#fff;font:12px/1.3 system-ui,sans-serif;padding:4px 8px;border-radius:6px;pointer-events:none;white-space:nowrap}
-#toolbar{position:fixed!important;left:50%!important;right:auto!important;top:auto!important;bottom:40px!important;transform:translateX(-50%)!important;display:flex!important;flex-wrap:nowrap!important;align-items:center!important;justify-content:center!important;gap:2px!important;width:max-content!important;max-width:calc(100vw - 180px)!important;height:auto!important;padding:3px 4px!important;z-index:44!important;overflow-x:auto;overflow-y:hidden}
+#toolbar{position:fixed!important;left:50%!important;right:auto!important;top:auto!important;bottom:40px!important;transform:translateX(-50%)!important;display:flex!important;flex-wrap:wrap!important;align-items:center!important;justify-content:center!important;gap:2px!important;width:max-content!important;max-width:calc(100vw - 180px)!important;height:auto!important;padding:3px 4px!important;z-index:44!important;overflow:visible}
 #toolbar .tool{width:auto!important;min-width:0!important;flex-direction:row!important;align-items:center!important;gap:4px!important;padding:4px 8px!important;border-radius:8px!important}
 #toolbar .tool svg{display:none!important}
 #toolbar .tool span,#toolbar .tool kbd{display:inline!important}
@@ -44,8 +44,8 @@
 #toolbar .tool.rec{box-shadow:inset 0 0 0 2px #0d6e86!important;background:#e7f6fb!important;color:#0d6e86!important}
 #toolbar .tool.rec.active{background:#0d6e86!important;color:#fff!important}
 #toolbar .sep{width:1px;align-self:stretch;margin:3px 3px;background:#e1e6ec;flex:none}
-body.jopen #toolbar{left:168px!important;right:436px!important;width:auto!important;max-width:none!important;transform:none!important;justify-content:center!important}
-body.jopen #concept,body.jopen #props{max-height:calc(100vh - 168px)!important}
+body.jopen #toolbar{left:50%!important;right:auto!important;width:max-content!important;max-width:max(280px,calc(100vw - 900px))!important;transform:translateX(-50%)!important;justify-content:center!important;flex-wrap:wrap!important;overflow:visible!important}
+body.jopen #concept,body.jopen #props{left:174px!important;max-height:calc(100vh - 168px)!important}
 body.jopen.roomsopen #concept,body.jopen.roomsopen #props,body.roomsopen.propson #props{max-height:calc(100vh - max(44vh, 260px) - 168px)!important}
 #dock button.ib svg,#top button.ib svg{width:20px;height:20px}
 #jbubble{bottom:46px!important}

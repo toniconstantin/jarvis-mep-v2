@@ -79,11 +79,11 @@
     s.textContent = `
 body.wheel-on #hint,body.wheel-on #dock{display:none!important}
 body.wheel-on #toolbar{display:flex!important}
-body.wheel-on #top{left:12px;top:12px;max-width:calc(100vw - 24px);z-index:37;display:flex!important;flex-wrap:nowrap;overflow-x:auto}
-body.jopen #top{max-width:calc(100vw - 450px)}
-body.wheel-on #top>button{display:inline-flex!important;align-items:center;gap:4px;min-width:28px;min-height:28px;height:auto!important;width:auto!important;padding:4px 8px!important;font:700 12px/1 system-ui,sans-serif;flex:none}
+body.wheel-on #top{left:12px;top:12px;max-width:calc(100vw - 24px);z-index:37;display:flex!important;flex-wrap:wrap;overflow:visible;row-gap:4px;align-items:center}
+body.jopen #top{max-width:calc(100vw - 444px);overflow:visible;flex-wrap:wrap}
+body.wheel-on #top>button{display:inline-flex!important;align-items:center;gap:4px;min-width:28px;min-height:28px;height:auto!important;width:auto!important;padding:3px 6px!important;font:700 11px/1.2 system-ui,sans-serif;flex:none}
 body.wheel-on #top>button svg{width:16px!important;height:16px!important;display:block!important;flex:none}
-body.wheel-on #top>button::after{content:attr(data-lbl);font-size:12px;font-weight:700}
+body.wheel-on #top>button::after{content:attr(data-lbl);font-size:11px;font-weight:700;white-space:nowrap}
 body.wheel-on #storeys{bottom:48px}
 body.wheel-on #top .brand{cursor:grab}
 .w-user-closed{display:none!important}
@@ -724,6 +724,18 @@ body.wheel-on #top .brand{cursor:grab}
       el.dataset.wsize = "1";
       if (el.style.display === "block") el.style.display = "flex";
     }
+    clearStoreys(el);
+  }
+  function clearStoreys(el) {
+    if (!el || !el.id) return;
+    if (el.id === "storeys" || el.id === "toolbar" || el.id === "top" || el.id === "jarvis" || el.id === "qhud") return;
+    var left = el.offsetLeft;
+    var top = el.offsetTop;
+    var bottom = top + (el.offsetHeight || 0);
+    if (left < 168 && bottom > window.innerHeight - 340) {
+      el.style.left = "174px";
+      el.style.right = "auto";
+    }
   }
   function paintChip() {
     const chip = document.getElementById("stepchip");
@@ -742,12 +754,12 @@ body.wheel-on #top .brand{cursor:grab}
       return;
     }
     if (!document.body.classList.contains("jopen")) return;
-    el.style.left = "12px";
+    el.style.left = "174px";
     el.style.top = "58px";
     el.style.right = "auto";
     el.style.bottom = "auto";
     el.style.transform = "none";
-    el.style.width = "min(980px, max(360px, calc(100vw - 450px)))";
+    el.style.width = "min(980px, max(360px, calc(100vw - 640px)))";
     el.style.maxHeight = "calc(100vh - 80px)";
     el.style.zIndex = "30";
     el.style.display = "flex";
@@ -946,6 +958,7 @@ body.wheel-on #top .brand{cursor:grab}
     if (!drag) return;
     const el = drag.el;
     if (drag.moved && el.id) {
+      clearStoreys(el);
       state.pos[el.id] = { l: el.offsetLeft, t: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight };
       save();
     }

@@ -695,6 +695,18 @@
     sts.forEach(function (t) { if (t && t.data) applyStorey(t); });
   } catch (e) {}
   try { doorsOverlay(); } catch (e2) {}
+  if (window.__freshTool) {
+    try { Vt("select"); } catch (e3) {}
+    try {
+      var bed0 = document.getElementById("bedit");
+      if (bed0) {
+        bed0.classList.remove("on");
+        bed0.querySelectorAll("button.on").forEach(function (b) { b.classList.remove("on"); });
+      }
+      var tb0 = document.querySelector('#toolbar [data-a="bedit"]');
+      if (tb0) tb0.classList.remove("active");
+    } catch (e4) {}
+  }
 
   window.beOpen = open;
   window.beArm = arm;

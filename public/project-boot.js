@@ -192,6 +192,39 @@
     if (!p.library.libVersion) p.library.libVersion = "0.1";
     return { project: p, migrated: migrated && !modern, from: migrated && !modern ? (from || "v1.0") : null, stepKey: c.stepKey, num: c.step };
   }
+  function userEdits(c) {
+    var edits = 0;
+    var be = c.bldgEdits || {};
+    var walls = be.walls || {};
+    var splitIds = {};
+    for (var wst in walls) {
+      var bag = walls[wst] || {};
+      var add = bag.add || [];
+      for (var i = 0; i < add.length; i++) {
+        edits++;
+        var a = add[i];
+        var splits = (a && a.splits) || [];
+        for (var s = 0; s < splits.length; s++) {
+          var sp = splits[s] || {};
+          var ids = sp.neu || [];
+          for (var k = 0; k < ids.length; k++) splitIds[(sp.st || wst) + "#" + ids[k]] = 1;
+        }
+      }
+      edits += (bag.del || []).length;
+    }
+    if (be.doors) edits += (be.doors.add || []).length + (be.doors.del || []).length;
+    var geo = c.roomGeo || {};
+    for (var gst in geo) {
+      var gadd = (geo[gst] && geo[gst].add) || [];
+      for (var j = 0; j < gadd.length; j++) {
+        var ga = gadd[j];
+        if (!ga || !ga.from || ga.from.length < 2) continue;
+        if (splitIds[gst + "#" + ga.id]) continue;
+        edits++;
+      }
+    }
+    return edits;
+  }
   function counts(p) {
     p = p || {};
     var c = p.constraints || {};
@@ -199,21 +232,14 @@
     var st = p.storeys || {};
     for (var k in st) ducts += Object.keys((st[k] && st[k].segs) || {}).length;
     var assigned = Object.keys(c.roomAssignment || {}).length;
-    var edits = 0;
-    var be = c.bldgEdits || {};
-    var walls = be.walls || {};
-    for (var wst in walls) {
-      edits += ((walls[wst] && walls[wst].add) || []).length + ((walls[wst] && walls[wst].del) || []).length;
-    }
-    if (be.doors) edits += ((be.doors.add) || []).length + ((be.doors.del) || []).length;
-    var geo = c.roomGeo || {};
-    for (var gst in geo) edits += ((geo[gst] && geo[gst].add) || []).length + ((geo[gst] && geo[gst].del) || []).length;
+    var rooms = p.storeyRooms != null ? p.storeyRooms : (p.buildingRooms || assigned);
     return {
-      rooms: p.buildingRooms || assigned,
+      rooms: rooms,
+      storey: p.activeStorey || "",
       ducts: ducts,
       ahus: (c.ahus || []).length,
       shafts: (c.shafts || []).filter(function (s) { return s && s.status !== "ignored"; }).length,
-      edits: edits,
+      edits: userEdits(c),
       comps: (c.compartments || []).length,
     };
   }
