@@ -1075,3 +1075,41 @@ window.__kcReqMiss=function(){
   window.__kcReqSt="all";
   try{jumpStep("requirements")}catch(e){}
 };
+
+
+function jarvisScroll(){
+  var t=document.getElementById("jarvis");
+  if(!t)return;
+  for(var c=t.firstElementChild;c;c=c.nextElementSibling){if(c.classList&&c.classList.contains("jscroll"))return}
+  var head=null,row=null,c2;
+  for(c2=t.firstElementChild;c2;c2=c2.nextElementSibling){
+    if(c2.classList&&c2.classList.contains("jhead"))head=c2;
+    if(c2.classList&&c2.classList.contains("jinrow"))row=c2;
+  }
+  var scroll=document.createElement("div");
+  scroll.className="jscroll";
+  var node=head?head.nextSibling:t.firstChild;
+  while(node){
+    var next=node.nextSibling;
+    if(node!==row)scroll.appendChild(node);
+    node=next;
+  }
+  if(row)t.insertBefore(scroll,row);
+  else t.appendChild(scroll);
+}
+if(typeof Pt==="function"){
+  Pt=(function(orig){return function(){var r=orig.apply(this,arguments);try{jarvisScroll()}catch(e){}try{kcClampJarvis()}catch(e){}return r}})(Pt);
+}
+if(typeof gu==="function"){
+  gu=(function(orig){return function(mesh,a0,a1,z0,z1,sz,col,ud,op){
+    try{
+      if(ud&&ud.kind==="trunk"&&sz){
+        var tr=(z().trunks||[]).find(function(x){return x.id===ud.id});
+        if(tr&&(tr.kind==="ahu-shaft"||tr.kind==="storey-main"||tr.kind==="link")){
+          sz=Object.assign({},sz,{w:Math.max(+sz.w||0,.55),h:Math.max(+sz.h||0,.4)});
+        }
+      }
+    }catch(e){}
+    return orig.call(this,mesh,a0,a1,z0,z1,sz,col,ud,op);
+  }})(gu);
+}

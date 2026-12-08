@@ -581,6 +581,50 @@
       };
     })(eS);
   }
+
+  function anchorMainDraft(){
+    if(typeof pt==="undefined"||!pt||!pt.pts||pt.pts.length<2)return;
+    if(typeof ao!=="undefined"&&ao==="dist")return;
+    if(pt.parent||pt.joinTee)return;
+    if(typeof ao==="undefined"||ao!=="main")return;
+    var cons=z();
+    var ahu=null;
+    if(pt.ahuId)ahu=(cons.ahus||[]).find(function(a){return a.id===pt.ahuId});
+    if(!ahu&&pt.cp0&&pt.cp0.id)ahu=(cons.ahus||[]).find(function(a){return a.id===pt.cp0.id});
+    var on=(cons.ahus||[]).filter(function(a){return a.storey===G});
+    if(!ahu){
+      var p0=pt.pts[0],best=1e9,near=null;
+      on.forEach(function(a){var d=Math.hypot(a.x-p0[0],a.y-p0[1]);if(d<best){best=d;near=a}});
+      if(near&&(best<8||on.length===1))ahu=near;
+    }
+    if(ahu&&ahu.storey===G){
+      pt.ahuId=ahu.id;
+      var xy=null;
+      try{if(window.__ahuConnXY)xy=__ahuConnXY(ahu.id,pt.sys||"SUP")}catch(e){}
+      if(!xy){try{var m=lS(ahu),c=m[pt.sys||"SUP"]||m.SUP||m.ETA;if(c)xy=c}catch(e){}}
+      var sx=xy?+xy.x:+ahu.x,sy=xy?+xy.y:+ahu.y,q0=pt.pts[0];
+      if(Math.hypot(q0[0]-sx,q0[1]-sy)>0.2)pt.pts.unshift([+sx.toFixed(2),+sy.toFixed(2)]);
+      else pt.pts[0]=[+sx.toFixed(2),+sy.toFixed(2)];
+    }
+    var sh=null;
+    if(pt.shaftId)sh=(cons.shafts||[]).find(function(s){return s.id===pt.shaftId&&s.status!=="ignored"});
+    if(!sh){
+      var last=pt.pts[pt.pts.length-1],bd=3;
+      (cons.shafts||[]).forEach(function(s){
+        if(!s||s.status==="ignored"||!(s.storeys||[]).includes(G))return;
+        var sp=shaftAt(s,G),d=Math.hypot(sp.x-last[0],sp.y-last[1]);
+        if(d<bd){bd=d;sh=s}
+      });
+    }
+    if(sh){
+      pt.shaftId=sh.id;
+      if(!pt.ahuId&&sh.ahuId)pt.ahuId=sh.ahuId;
+      var sp=shaftAt(sh,G),q1=pt.pts[pt.pts.length-1];
+      if(Math.hypot(q1[0]-sp.x,q1[1]-sp.y)>0.2)pt.pts.push([+sp.x.toFixed(2),+sp.y.toFixed(2)]);
+      else pt.pts[pt.pts.length-1]=[+sp.x.toFixed(2),+sp.y.toFixed(2)];
+    }
+  }
+
   if (typeof $o === "function") {
     $o = (function (orig) {
       return function () {
@@ -604,6 +648,7 @@
             return;
           }
         }
+        try { anchorMainDraft(); } catch (e4) {}
         return orig.apply(this, arguments);
       };
     })($o);

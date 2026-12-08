@@ -303,3 +303,8 @@ body.propson #shmini{display:none!important}
 .rmpick{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:6px 10px;background:#f4f8fb;border-bottom:1px solid #e1e8f0;font-size:12px;color:#1b2430}
 .rmpick button{font-weight:700}
 #storeys{z-index:34}
+
+#jarvis{min-height:0}
+#jarvis .jhead{flex:none}
+#jarvis .jscroll{flex:1 1 auto;min-height:0;overflow:auto}
+#jarvis .jinrow{flex:none}
