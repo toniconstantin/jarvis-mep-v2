@@ -294,7 +294,7 @@ addEventListener("pointerup",()=>{let t=Ei;Ei=null,t&&t.moved&&mn()!==t.before&&
 var to=null,ev=[innerWidth/2,innerHeight/2];
 addEventListener("pointermove",t=>{ev=[t.clientX,t.clientY]},!0);
 var hS=[["SUP","ZUL","1"],["ETA","ABL","2"],["ODA","AUL","3"],["EHA","FOL","4"]];
-addEventListener("keydown",t=>{if(!to)return;let e=t.key.toLowerCase();if(e==="escape"){_m(),t.stopImmediatePropagation(),t.preventDefault();return}let n=hS.find(s=>s[2]===e);n&&(t.stopImmediatePropagation(),t.preventDefault(),dx(n[0]))},!0);
+addEventListener("keydown",t=>{if(!to)return;let e=t.key.toLowerCase();if(e==="escape"){_m();if(typeof pt<"u"&&pt&&pt.askSys){pt=null;try{rn(Ct)}catch(err){}}t.stopImmediatePropagation(),t.preventDefault();return}let n=hS.find(s=>s[2]===e);n&&(t.stopImmediatePropagation(),t.preventDefault(),dx(n[0]))},!0);
 var dw=["SUP","ETA","ODA","EHA"],Ra=t=>({SUP:"ZUL",ETA:"ABL",ODA:"AUL",EHA:"FOL"})[t]||t;
 var Di=t=>t.risers||fS(t);
 var Ms=null,ch=null;

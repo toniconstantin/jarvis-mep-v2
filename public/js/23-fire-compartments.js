@@ -324,6 +324,36 @@
       });
       if (!dup) out.push(e);
     });
+    function minOf(id) {
+      if (!id) return null;
+      var rec = recOf(id);
+      if (rec && rec.rating != null && isFinite(+rec.rating)) return +rec.rating;
+      try {
+        var comp = typeof kcCompById === "function" ? kcCompById(id) : null;
+        if (comp && comp.resistanceMin != null && isFinite(+comp.resistanceMin)) return +comp.resistanceMin;
+      } catch (err) {}
+      return null;
+    }
+    out.forEach(function (c) {
+      if (!c || c.kind === "slab") return;
+      var ma = minOf(c.idA), mb = minOf(c.idB), m = null;
+      if (ma != null || mb != null) m = Math.max(ma || 0, mb || 0);
+      if (!(m > 0) && c.x != null) {
+        var hit = ratedSegments().filter(function (s) {
+          return s.st === c.st && !s.needs && s.rating > 0 && near(c.x, c.y, s, 0.9);
+        })[0];
+        if (hit) {
+          m = +hit.rating;
+          if (!c.idA) c.idA = hit.idA;
+          if (!c.idB) c.idB = hit.idB;
+        }
+      }
+      if (!(m > 0)) return;
+      if (c.missingSide || !c.pair || c.pair.status !== "ok") {
+        c.missingSide = false;
+        c.pair = { status: "ok", min: m };
+      }
+    });
     return out;
   }
 
@@ -741,14 +771,14 @@
     try { dampers = kcDampers(); crosses = kcFireCrossings() || []; } catch (e) { return []; }
     var out = [], seen = {};
     crosses.forEach(function (c) {
-      if (!c || !c.st || !c.seg) return;
+      if (!c || !c.st || c.x == null || (!c.seg && !c.trunk)) return;
       var it = null;
       try { it = kcEval001(c, dampers); } catch (e) { it = null; }
       if (!it || it.status !== "FAIL") return;
-      var sig = c.st + "|" + c.seg + "|" + Math.round((c.t == null ? 0.5 : c.t) * 20);
+      var sig = c.st + "|" + (c.seg || c.trunk) + "|" + Math.round((c.x || 0) * 10) + "," + Math.round((c.y || 0) * 10);
       if (seen[sig]) return;
       seen[sig] = 1;
-      out.push({ st: c.st, seg: c.seg, t: c.t == null ? 0.5 : c.t, x: c.x, y: c.y, label: c.label || "FIRE-001" });
+      out.push({ st: c.st, seg: c.seg || null, trunk: c.trunk || null, t: c.t == null ? 0.5 : c.t, x: c.x, y: c.y, label: c.label || "FIRE-001" });
     });
     return out;
   }
@@ -756,7 +786,18 @@
     var listD = damperTodos();
     if (!listD.length) { me("No duct crossing needs a damper"); return; }
     if (typeof fe !== "undefined" && fe && fe.kind === "model") { me("Accept or reject the open preview first"); return; }
-    Ne(function () { listD.forEach(function (c) { kcPlaceManual(c.st, c.seg, c.t); }); });
+    Ne(function () {
+      listD.forEach(function (c) {
+        if (c.seg && typeof kcPlaceManual === "function") kcPlaceManual(c.st, c.seg, c.t);
+        else {
+          var bag = z();
+          bag.manualDampers = bag.manualDampers || [];
+          bag.fireSeq = (bag.fireSeq || 0) + 1;
+          var id = "fd" + bag.fireSeq;
+          bag.manualDampers.push({ id: id, st: c.st, x: c.x, y: c.y, t: c.t, trunk: c.trunk || null, riser: "m:" + id, seg: c.seg || ("xy:" + id) });
+        }
+      });
+    });
     me(listD.length + " fire damper" + (listD.length === 1 ? "" : "s") + " placed. FIRE-001 reads them once they sit in the wall.");
     render();
     overlay();
@@ -1072,6 +1113,22 @@
     addEventListener("pointerup", function () { if (At === "fcomp") strokeUp(); });
   }
 
+  if (typeof kcAttachFireDampers === "function") {
+    kcAttachFireDampers = (function (orig) {
+      return function (pack) {
+        var outP = orig(pack) || pack;
+        if (!outP || !outP.dampers) return outP;
+        var have = {};
+        outP.dampers.forEach(function (d) { if (d && d.id) have[d.id] = 1; });
+        (z().manualDampers || []).forEach(function (m) {
+          if (!m || m.x == null || have[m.id]) return;
+          if (m.seg && String(m.seg).indexOf("xy:") !== 0) return;
+          outP.dampers.push({ manual: true, id: m.id, riser: m.riser || ("m:" + m.id), st: m.st, seg: m.seg || null, x: m.x, y: m.y, ang: 0, Q: 0 });
+        });
+        return outP;
+      };
+    })(kcAttachFireDampers);
+  }
   if (typeof kcEval001 === "function") {
     kcEval001 = (function (orig) {
       return function (cross, dampers) {

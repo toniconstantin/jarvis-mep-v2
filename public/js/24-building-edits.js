@@ -224,9 +224,9 @@
     var h = c.roomEdits[k] || (c.roomEdits[k] = {});
     h.compartmentId = comp;
   }
-  function addWall(a, b) {
+  function addWall(a, b, splits) {
     var bag = wallBag(G);
-    bag.add.push({ id: "W" + Date.now().toString(36), x1: a.x, y1: a.y, x2: b.x, y2: b.y, flag: 1 });
+    bag.add.push({ id: "W" + Date.now().toString(36), x1: a.x, y1: a.y, x2: b.x, y2: b.y, flag: 1, splits: splits || [] });
   }
   function commitWall(a, b) {
     if (Math.hypot(b.x - a.x, b.y - a.y) < 0.2) { me("That wall is too short"); return; }
@@ -236,21 +236,31 @@
       si = 1;
       try {
         var names = [];
+        var splits = [];
         hits.forEach(function (r) {
-          var comp = compOf(r), oldId = r.id, res = null;
+          var comp = compOf(r);
+          var old = { id: r.id, no: r.no, name: r.name, added: !!r.added, comp: comp };
+          if (r.added) {
+            var adds0 = (z().roomGeo && z().roomGeo[G] && z().roomGeo[G].add) || [];
+            var found = null;
+            adds0.forEach(function (a0) { if (a0 && a0.id === r.id) found = a0; });
+            if (found) { try { old.snap = JSON.parse(JSON.stringify(found)); } catch (e0) { old.snap = null; } }
+          }
+          var res = null;
           try { res = iS(dt(G, r), [a.x, a.y], [b.x, b.y]); } catch (e) { res = null; }
           if (!res) return;
           var add = (z().roomGeo && z().roomGeo[G] && z().roomGeo[G].add) || [];
           var pair = add.slice(-2);
-          if (pair.length === 2) {
+          if (pair.length === 2 && pair[0] && pair[1]) {
             var small = pair[1];
             small.name = (r.name || "Room") + " " + small.no;
-            giveComp(G, pair[0].id, comp, oldId);
+            giveComp(G, pair[0].id, comp, old.id);
             giveComp(G, small.id, comp, null);
+            splits.push({ st: G, old: old, neu: [pair[0].id, pair[1].id] });
           }
           names.push(r.no || r.name || r.id);
         });
-        addWall(a, b);
+        addWall(a, b, splits);
         note(names.length ? "Split " + names.join(", ") + " with a wall on " + G : "Wall on " + G);
       } finally { si = prev; }
     });
@@ -270,7 +280,30 @@
     });
     return best;
   }
-  function dropWall(w, st) {
+  function unsplit(rec) {
+    if (!rec || !rec.splits) return;
+    rec.splits.forEach(function (sp) {
+      if (!sp || !sp.old) return;
+      var geo = (z().roomGeo || {})[sp.st];
+      if (!geo) return;
+      var neu = sp.neu || [];
+      var present = neu.filter(function (id) { return (geo.add || []).some(function (a) { return a && a.id === id; }); });
+      if (present.length !== neu.length || !neu.length) return;
+      geo.add = (geo.add || []).filter(function (a) { return neu.indexOf(a.id) < 0; });
+      if (sp.old.added && sp.old.snap) geo.add.push(sp.old.snap);
+      else geo.del = (geo.del || []).filter(function (id) { return id !== sp.old.id; });
+      neu.forEach(function (id) {
+        var k = sp.st + "#" + id;
+        if (z().roomEdits && z().roomEdits[k]) {
+          delete z().roomEdits[k].compartmentId;
+          if (!Object.keys(z().roomEdits[k]).length) delete z().roomEdits[k];
+        }
+        if (window.__fcProp && window.__fcProp.rooms) delete window.__fcProp.rooms[k];
+      });
+      if (sp.old.comp) giveComp(sp.st, sp.old.id, sp.old.comp, null);
+    });
+  }
+  function dropWall(w, st, keepRooms) {
     st = st || G;
     var bag = wallBag(st);
     var idx = -1;
@@ -280,7 +313,11 @@
       var rev = Math.hypot(a.x1 - w[2], a.y1 - w[3]) < 0.03 && Math.hypot(a.x2 - w[0], a.y2 - w[1]) < 0.03;
       if (same || rev) idx = i;
     });
-    if (idx >= 0) bag.add.splice(idx, 1);
+    if (idx >= 0) {
+      var rec = bag.add[idx];
+      bag.add.splice(idx, 1);
+      if (!keepRooms) unsplit(rec);
+    }
     else {
       var s = sigOf(w);
       if (bag.del.indexOf(s) < 0) bag.del.push(s);
@@ -369,7 +406,7 @@
           var mx = (w[0] + w[2]) / 2, my = (w[1] + w[3]) / 2;
           if (!Sn(mx, my, ring.ring)) return;
           if (distRing(mx, my, ring.ring) < 0.28) return;
-          dropWall(w, a.st);
+          dropWall(w, a.st, true);
         });
         note("Merged " + (a.r.no || a.r.id) + " and " + (b.r.no || b.r.id) + " on " + a.st);
       } finally { si = prev; }
@@ -450,6 +487,35 @@
     me(msg[mode] || "Building edit");
     open();
   }
+  function editRows() {
+    var rows = [];
+    var e = z().bldgEdits;
+    var splitIds = {};
+    if (e && e.walls) Object.keys(e.walls).forEach(function (st) {
+      var bag = e.walls[st] || {};
+      (bag.add || []).forEach(function (a) {
+        if (a.splits && a.splits.length) {
+          var names = a.splits.map(function (sp) { return sp.old && (sp.old.no || sp.old.id); }).filter(Boolean);
+          a.splits.forEach(function (sp) { (sp.neu || []).forEach(function (id) { splitIds[sp.st + "#" + id] = 1; }); });
+          rows.push("Split " + (names.join(", ") || "a room") + " with a wall on " + st);
+        } else rows.push("Wall on " + st);
+      });
+      (bag.del || []).forEach(function () { rows.push("Deleted a wall on " + st); });
+    });
+    if (e && e.doors) {
+      (e.doors.add || []).forEach(function (d) { rows.push("Door on " + ((d && d.st) || "")); });
+      (e.doors.del || []).forEach(function (d) { rows.push("Removed a door on " + ((d && d.st) || "")); });
+    }
+    var geo = z().roomGeo || {};
+    Object.keys(geo).forEach(function (st) {
+      ((geo[st] && geo[st].add) || []).forEach(function (a) {
+        if (!a || !a.from || a.from.length < 2) return;
+        if (splitIds[st + "#" + a.id]) return;
+        rows.push("Merged " + a.from.join(" and ") + " on " + st);
+      });
+    });
+    return rows;
+  }
   function render() {
     css();
     var root = document.getElementById("bedit");
@@ -469,7 +535,7 @@
     }
     var body = root.querySelector("#be-body");
     var mode = At === "bwall" ? "wall" : At === "bdel" ? "del" : At === "bdoor" ? "door" : At === "bmerge" ? "merge" : "";
-    var rows = (z().corrections || []).filter(function (r) { return r && r.result === "edited" && String(r.reason || "").indexOf("Building ·") === 0; }).slice(-8).reverse();
+    var rows = editRows();
     body.innerHTML = '<p class="note">Edits stay in the project. A re-import of the same building keeps them. The imported file is not changed.</p>'
       + '<div class="btns">'
       + '<button type="button" data-m="wall"' + (mode === "wall" ? ' class="on"' : "") + ">Draw wall</button>"
@@ -478,7 +544,7 @@
       + '<button type="button" data-m="door"' + (mode === "door" ? ' class="on"' : "") + ">Door</button>"
       + "</div>"
       + '<p class="note">Draw wall is two clicks and snaps to existing corners. A wall that crosses a room splits it. Merge only joins neighbours. Doors in a rated wall show as T30/RS.</p>'
-      + (rows.length ? rows.map(function (r) { return '<div class="ed">' + oe(String(r.reason || "").replace(/^Building · /, "")) + "</div>"; }).join("") : '<p class="note">No building edits yet. They are listed in Corrections too.</p>');
+      + (rows.length ? rows.slice().reverse().slice(0, 12).map(function (r) { return '<div class="ed">' + oe(r) + "</div>"; }).join("") : '<p class="note">No building edits yet. They are listed in Corrections too.</p>');
     body.querySelectorAll("[data-m]").forEach(function (b) {
       b.onclick = function (ev) { ev.preventDefault(); ev.stopPropagation(); arm(b.getAttribute("data-m")); };
     });
@@ -533,6 +599,10 @@
             try { me("Main line needs at least 2 points — cancelled"); } catch (e2) {}
             return;
           }
+          if (pt.askSys && !pt.sys && !pt.cp0) {
+            try { O$({ x: p[0][0], y: p[0][1] }); } catch (e3) {}
+            return;
+          }
         }
         return orig.apply(this, arguments);
       };
@@ -564,6 +634,7 @@
         var r = orig.apply(this, arguments);
         try { doorsOverlay(); } catch (e) {}
         try { ghost(); } catch (e2) {}
+        try { if (document.getElementById("bedit") && document.getElementById("bedit").classList.contains("on")) render(); } catch (e3) {}
         return r;
       };
     })(Be);

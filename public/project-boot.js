@@ -198,11 +198,23 @@
     var ducts = 0;
     var st = p.storeys || {};
     for (var k in st) ducts += Object.keys((st[k] && st[k].segs) || {}).length;
+    var assigned = Object.keys(c.roomAssignment || {}).length;
+    var edits = 0;
+    var be = c.bldgEdits || {};
+    var walls = be.walls || {};
+    for (var wst in walls) {
+      edits += ((walls[wst] && walls[wst].add) || []).length + ((walls[wst] && walls[wst].del) || []).length;
+    }
+    if (be.doors) edits += ((be.doors.add) || []).length + ((be.doors.del) || []).length;
+    var geo = c.roomGeo || {};
+    for (var gst in geo) edits += ((geo[gst] && geo[gst].add) || []).length + ((geo[gst] && geo[gst].del) || []).length;
     return {
-      rooms: Object.keys(c.roomAssignment || {}).length,
+      rooms: p.buildingRooms || assigned,
       ducts: ducts,
       ahus: (c.ahus || []).length,
       shafts: (c.shafts || []).filter(function (s) { return s && s.status !== "ignored"; }).length,
+      edits: edits,
+      comps: (c.compartments || []).length,
     };
   }
   function describe(p) {
