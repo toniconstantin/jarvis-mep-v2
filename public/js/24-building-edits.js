@@ -619,9 +619,42 @@
     if(sh){
       pt.shaftId=sh.id;
       if(!pt.ahuId&&sh.ahuId)pt.ahuId=sh.ahuId;
-      var sp=shaftAt(sh,G),q1=pt.pts[pt.pts.length-1];
-      if(Math.hypot(q1[0]-sp.x,q1[1]-sp.y)>0.2)pt.pts.push([+sp.x.toFixed(2),+sp.y.toFixed(2)]);
-      else pt.pts[pt.pts.length-1]=[+sp.x.toFixed(2),+sp.y.toFixed(2)];
+      var want=pt.sys||(typeof Vn!=="undefined"?Vn:"SUP");
+      var sp=shaftAt(sh,G), target={x:sp.x,y:sp.y}, hold=null;
+      Object.values(ce.risers||{}).forEach(function(r){
+        if(!r||r.shaftId!==sh.id)return;
+        if(r.storeys&&r.storeys.length&&r.storeys.indexOf(G)<0)return;
+        var xy=typeof riserXY==="function"?riserXY(r,G):{x:r.x,y:r.y};
+        var d=(r.sys===want?0:0.35);
+        if(!hold||d<hold.d)hold={d:d,r:r,x:xy.x,y:xy.y};
+      });
+      if(!hold&&typeof rsPlanPoint==="function"){
+        var pl=rsPlanPoint(sh,want);
+        if(pl)target={x:pl.x,y:pl.y};
+      }else if(hold){
+        target={x:hold.x,y:hold.y};
+        pt.riserId=hold.r.id;
+        if(!pt.sys)pt.sys=hold.r.sys;
+        if(!pt.ahuId&&hold.r.ahuId)pt.ahuId=hold.r.ahuId;
+      }
+      var q1=pt.pts[pt.pts.length-1];
+      if(Math.hypot(q1[0]-target.x,q1[1]-target.y)>0.2)pt.pts.push([+target.x.toFixed(2),+target.y.toFixed(2)]);
+      else pt.pts[pt.pts.length-1]=[+target.x.toFixed(2),+target.y.toFixed(2)];
+    }else{
+      var last=pt.pts[pt.pts.length-1], bd=1.25, fr=null, fxy=null;
+      Object.values(ce.risers||{}).forEach(function(r){
+        if(!r||r.shaftId)return;
+        if(r.storeys&&r.storeys.length&&r.storeys.indexOf(G)<0)return;
+        var xy=typeof riserXY==="function"?riserXY(r,G):{x:r.x,y:r.y};
+        var d=Math.hypot(xy.x-last[0],xy.y-last[1]);
+        if(d<bd){bd=d;fr=r;fxy=xy}
+      });
+      if(fr&&fxy){
+        pt.riserId=fr.id;
+        if(!pt.sys)pt.sys=fr.sys;
+        if(!pt.ahuId&&fr.ahuId)pt.ahuId=fr.ahuId;
+        pt.pts[pt.pts.length-1]=[+fxy.x.toFixed(2),+fxy.y.toFixed(2)];
+      }
     }
   }
 
@@ -649,7 +682,23 @@
           }
         }
         try { anchorMainDraft(); } catch (e4) {}
-        return orig.apply(this, arguments);
+        var before = {};
+        try { (z().trunks || []).forEach(function (t) { before[t.id] = 1; }); } catch (e5) {}
+        var prevNe = Ne;
+        Ne = function (fn) {
+          return prevNe(function () {
+            fn();
+            try {
+              (z().trunks || []).forEach(function (tr) {
+                if (tr && !before[tr.id] && tr.kind === "ahu-shaft" && typeof linkDrawnMain === "function") linkDrawnMain(tr);
+              });
+            } catch (e6) {}
+          });
+        };
+        var ret;
+        try { ret = orig.apply(this, arguments); }
+        finally { Ne = prevNe; }
+        return ret;
       };
     })($o);
   }
@@ -676,6 +725,7 @@
   if (typeof Be === "function") {
     Be = (function (orig) {
       return function (t) {
+        try { if (typeof riserMigrate === "function") riserMigrate(); } catch (e0) {}
         var r = orig.apply(this, arguments);
         try { doorsOverlay(); } catch (e) {}
         try { ghost(); } catch (e2) {}

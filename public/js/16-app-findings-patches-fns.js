@@ -1103,11 +1103,9 @@ if(typeof Pt==="function"){
 if(typeof gu==="function"){
   gu=(function(orig){return function(mesh,a0,a1,z0,z1,sz,col,ud,op){
     try{
-      if(ud&&ud.kind==="trunk"&&sz){
+      if(ud&&ud.kind==="trunk"){
         var tr=(z().trunks||[]).find(function(x){return x.id===ud.id});
-        if(tr&&(tr.kind==="ahu-shaft"||tr.kind==="storey-main"||tr.kind==="link")){
-          sz=Object.assign({},sz,{w:Math.max(+sz.w||0,.55),h:Math.max(+sz.h||0,.4)});
-        }
+        if(tr&&tr.linked)return;
       }
     }catch(e){}
     return orig.call(this,mesh,a0,a1,z0,z1,sz,col,ud,op);
