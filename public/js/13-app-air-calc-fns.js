@@ -141,3 +141,328 @@ function rE(t,e){let n=St&&St.items.find(a=>a.id===t);if(!n)return null;let s=n.
 function OD(t){if(!St)return null;let e=null,n=13;for(let s of St.items)s.on&&(s.storey!==G&&!(Ft==="3d"&&lc()&&Rn.has(s.storey))||s.pts.forEach((i,r)=>{let o=rE(s.id,r);if(!o)return;let a=Math.hypot(o[0]-t.clientX,o[1]-t.clientY);a<n&&(n=a,e={it:s,idx:r})}));return e}
 function oE(t,e,n,s){let i=St&&St.items.find(r=>r.id===t);if(!i||!i.pts[e])return!1;i.pts[e]=[+n.toFixed(2),+s.toFixed(2)],i.edited=!0;for(let r of St.items)if(r.parentItem===i.id){let o=Nr(i.pts,r.pts[0][0],r.pts[0][1]);r.pts[0]=[o.x,o.y]}return Be({light:!0}),!0}
 function DD(){let t=document.getElementById("v10sg");return t||(t=document.createElement("div"),t.id="v10sg",t.className="panel",document.body.appendChild(t),t.addEventListener("click",ND),t.addEventListener("change",UD)),t}
+
+function sizeHyd(Q,w,h,k){
+  w=+w;h=+h;
+  let area=w*h;
+  if(!(area>0))return{w:w,h:h,v:0,R:0,Dh:0,Re:0,lam:0,shape:"rect"};
+  let v=Q>0?(Q/3600)/area:0,Dh=2*w*h/(w+h),Re=v*Dh/15e-6;
+  let lam=Q>0&&Dh>0?md(Re,Dh,k==null?1.5e-4:k):0;
+  let R=Q>0&&Dh>0?lam/Dh*1.2*v*v/2:0;
+  return{w:+w.toFixed(3),h:+h.toFixed(3),v:v,R:R,Dh:Dh,Re:Re,lam:lam,shape:"rect"};
+}
+function sizeHydRound(Q,d,k){
+  d=+d;
+  let area=Math.PI*d*d/4;
+  let v=Q>0&&area>0?(Q/3600)/area:0,Re=v*d/15e-6;
+  let lam=Q>0&&d>0?md(Re,d,k==null?1.5e-4:k):0;
+  let R=Q>0&&d>0?lam/d*1.2*v*v/2:0;
+  return{w:+d.toFixed(3),h:+d.toFixed(3),d:+d.toFixed(3),v:v,R:R,Dh:d,Re:Re,lam:lam,shape:"round"};
+}
+function sizeLimits(opt){
+  opt=opt||{};
+  let st={};
+  try{st=(typeof ce!="undefined"&&ce&&ce.settings)||{}}catch(e){st={}}
+  let proj=st.vmax>0?+st.vmax:5;
+  let duty=opt.vmax>0?+opt.vmax:proj;
+  let vmax=Math.min(duty,proj);
+  let rmax=opt.rmax>0?+opt.rmax:(st.rmax>0?+st.rmax:2);
+  let aspect=4;
+  try{let a=na(null,"VEL-005","aspect_max");if(a>0)aspect=+a}catch(e){}
+  if(opt.aspect>0)aspect=+opt.aspect;
+  let minW=opt.minW>0?+opt.minW:(st.minW>0?+st.minW:.2);
+  let step=opt.step>0?+opt.step:(st.step>0?+st.step:.05);
+  let maxW=opt.maxW>0?+opt.maxW:(st.maxW>0?+st.maxW:2);
+  let maxH=opt.maxH>0?+opt.maxH:1;
+  let k=opt.k!=null?opt.k:(st.k!=null?st.k:1.5e-4);
+  let shape=opt.shape;
+  if(shape!=="round"){
+    try{let sz=z().rules&&z().rules.sz;if(!opt.shape&&sz&&sz.shape==="round")shape="round"}catch(e){}
+  }
+  if(shape!=="round")shape="rect";
+  if(!(step>0))step=.05;
+  if(!(minW>0))minW=.2;
+  return{vmax:vmax,rmax:rmax,aspect:aspect,minW:minW,step:step,maxW:maxW,maxH:maxH,k:k,shape:shape};
+}
+function sizeRound(Q,L,lockD){
+  if(lockD>0){
+    let h=sizeHydRound(Q,lockD,L.k);
+    let over=Q>0&&(h.v>L.vmax+1e-6||h.R>L.rmax+1e-6);
+    return Object.assign(h,{capped:false,by:"pinned",pinned:true,over:over});
+  }
+  let list=(typeof Kf!="undefined"&&Kf&&Kf.length)?Kf:[100,125,160,200,250,315,355,400,450,500,560,630,710,800,900,1000,1120,1250];
+  let vel=null,best=null,last=null;
+  for(let mm of list){
+    let h=sizeHydRound(Q,mm/1000,L.k);
+    last=h;
+    if(!vel&&h.v<=L.vmax+1e-6)vel=h;
+    if(h.v<=L.vmax+1e-6&&h.R<=L.rmax+1e-6){best=h;break}
+  }
+  if(best){
+    let by=vel&&best.d>vel.d+1e-6?"friction":"velocity";
+    return Object.assign(best,{capped:false,by:by,pinned:false,over:false});
+  }
+  let over=!!last&&Q>0&&(last.v>L.vmax+1e-6||last.R>L.rmax+1e-6);
+  return Object.assign(last||sizeHydRound(0,.2,L.k),{capped:true,by:last&&last.v>L.vmax+1e-6?"velocity":"friction",pinned:false,over:over});
+}
+function sizeRect(Q,L){
+  let step=L.step,lo=Math.max(step,Math.min(L.minW,L.maxW,L.maxH));
+  let best=null,vel=null,largest=null;
+  for(let wi=0;wi<80;wi++){
+    let w=+(lo+wi*step).toFixed(4);
+    if(w>L.maxW+1e-9)break;
+    for(let hi=0;hi<40;hi++){
+      let h=+(lo+hi*step).toFixed(4);
+      if(h>L.maxH+1e-9)break;
+      let big=Math.max(w,h),small=Math.min(w,h);
+      if(small<=0||big/small>L.aspect+1e-6)continue;
+      let hyd=sizeHyd(Q,w,h,L.k),area=w*h;
+      let better=function(a,b){
+        if(!b)return true;
+        if(a.area<b.area-1e-6)return true;
+        if(b.area<a.area-1e-6)return false;
+        if(a.h>b.h+1e-9)return true;
+        return false;
+      };
+      let row=Object.assign({},hyd,{area:area});
+      if(!largest||area>largest.area+1e-9)largest=row;
+      if(hyd.v<=L.vmax+1e-6&&better(row,vel))vel=row;
+      if(hyd.v<=L.vmax+1e-6&&hyd.R<=L.rmax+1e-6&&better(row,best))best=row;
+    }
+  }
+  if(best){
+    let by=vel&&best.area>vel.area+1e-4?"friction":"velocity";
+    return Object.assign(best,{capped:false,by:by,pinned:false,over:false});
+  }
+  let fall=largest||sizeHyd(0,lo,lo,L.k);
+  let over=Q>0&&(fall.v>L.vmax+1e-6||fall.R>L.rmax+1e-6);
+  let by=fall.v>L.vmax+1e-6?"velocity":"friction";
+  return Object.assign(fall,{capped:true,by:by,pinned:false,over:over});
+}
+function sizeSection(Q,opt){
+  opt=opt||{};
+  Q=+Q||0;
+  let L=sizeLimits(opt);
+  if(opt.ductH>0){
+    let base=.25;
+    try{if(ce&&ce.settings&&ce.settings.ductH>0)base=+ce.settings.ductH}catch(e){}
+    if(opt.ductH<base-1e-6)L.maxH=Math.min(L.maxH,opt.ductH);
+  }
+  if(opt.maxH>0)L.maxH=Math.min(L.maxH,opt.maxH);
+  let lockD=opt.lockD>0?+opt.lockD:(opt.dMm>0?opt.dMm/1000:0);
+  let lockW=opt.lockW>0?+opt.lockW:(opt.wMm>0?opt.wMm/1000:0);
+  let lockH=opt.lockH>0?+opt.lockH:(opt.hMm>0?opt.hMm/1000:0);
+  if(lockD>0||(L.shape==="round"&&lockW>0&&!(lockH>0)&&opt.shape==="round")){
+    let d=lockD||lockW;
+    let h=sizeRound(Q,L,d);
+    return h;
+  }
+  if(lockW>0&&lockH>0){
+    let h=sizeHyd(Q,lockW,lockH,L.k);
+    let over=Q>0&&(h.v>L.vmax+1e-6||h.R>L.rmax+1e-6);
+    h.shape="rect";
+    return Object.assign(h,{capped:false,by:"pinned",pinned:true,over:over});
+  }
+  if(!(Q>0)){
+    let h=L.shape==="round"?sizeHydRound(0,Math.max(L.minW,.1),L.k):sizeHyd(0,L.minW,L.minW,L.k);
+    return Object.assign(h,{capped:false,by:"velocity",pinned:false,over:false});
+  }
+  if(L.shape==="round")return sizeRound(Q,L,0);
+  return sizeRect(Q,L);
+}
+window.sizeSection=sizeSection;
+gd=function(Q,e){
+  e=e||{};
+  return sizeSection(Q,{vmax:e.vmax,rmax:e.rmax,maxW:e.maxW,minW:e.minW,step:e.step,k:e.k,ductH:e.ductH,shape:e.shape,maxH:e.maxH,aspect:e.aspect});
+};
+Jf=function(Q,e){return sizeSection(Q,e||{})};
+kC=function(Q,seg,n){
+  seg=seg||{};n=n||{};
+  let round=seg.shape==="round"||seg.dMm>0;
+  if(seg.dMm>0||(round&&seg.wMm>0&&!(seg.hMm>0)))return sizeSection(Q,{vmax:n.vmax,rmax:n.rmax,k:n.k,shape:"round",lockD:(seg.dMm||seg.wMm)/1000});
+  if(seg.wMm>0){
+    let h=seg.hMm>0?seg.hMm/1000:(n.ductH>0?n.ductH:.25);
+    return sizeSection(Q,{vmax:n.vmax,rmax:n.rmax,k:n.k,shape:"rect",lockW:seg.wMm/1000,lockH:h});
+  }
+  if(round)return sizeSection(Q,{vmax:n.vmax,rmax:n.rmax,k:n.k,maxW:n.maxW,minW:n.minW,step:n.step,ductH:n.ductH,shape:"round"});
+  return gd(Q,n);
+};
+Oa=function(Q,vmax,headroom,round,wMm,hMm){
+  let opt={vmax:vmax,shape:round?"round":void 0};
+  if(headroom>0&&headroom<1.2)opt.maxH=Math.max(.2,Math.round(headroom/.05)*.05);
+  if(wMm>0&&hMm>0&&!round){opt.lockW=wMm/1000;opt.lockH=hMm/1000}
+  else if(wMm>0&&round){opt.lockD=wMm/1000;opt.shape="round"}
+  let s=sizeSection(Math.max(+Q||0,0),opt);
+  let tag=s.over?"over limit":(s.by||"velocity");
+  let label=s.shape==="round"?"\u00D8"+Math.round((s.d||s.w)*1000)+" \u00B7 "+tag:Math.round(s.w*1000)+"\u00D7"+Math.round(s.h*1000)+" \u00B7 "+tag;
+  return{w:s.w,h:s.h,round:s.shape==="round",label:label,by:s.by,v:s.v,R:s.R,over:!!s.over,pinned:!!s.pinned};
+};
+function shaftProposal(sh,reqM2){
+  if(!sh||!(reqM2>0))return null;
+  let area=+sh.areaM2||0,poly=sh.outline||[];
+  if(!(area>0)||poly.length<3)return null;
+  let fill=.7;
+  try{let f=na(null,"CLR-005","max_fill_ratio");if(f>0&&f<=1)fill=+f}catch(e){}
+  let scale=Math.sqrt((reqM2/fill)/area);
+  if(!(scale>1.001))return null;
+  if(scale>4)scale=4;
+  let cx=0,cy=0;
+  for(let p of poly){cx+=+p[0];cy+=+p[1]}
+  cx/=poly.length;cy/=poly.length;
+  let outline=poly.map(p=>[+(cx+(+p[0]-cx)*scale).toFixed(3),+(cy+(+p[1]-cy)*scale).toFixed(3)]);
+  let xs=outline.map(p=>p[0]),ys=outline.map(p=>p[1]);
+  let w=Math.max.apply(null,xs)-Math.min.apply(null,xs),h=Math.max.apply(null,ys)-Math.min.apply(null,ys);
+  return{scale:+scale.toFixed(3),outline:outline,wMm:Math.round(w*1000),hMm:Math.round(h*1000),reqM2:reqM2,fill:fill};
+}
+window.shaftProposal=shaftProposal;
+window.shaftGrow=function(id){
+  let sh=null;
+  try{sh=(z().shafts||[]).find(s=>s.id===id)}catch(e){sh=null}
+  if(!sh)return;
+  let info=typeof gi!="undefined"&&gi?gi[id]:null;
+  let prop=info&&info.prop;
+  if(!prop||!prop.outline){try{me("No larger shaft proposed")}catch(e){}return}
+  Ne(function(){
+    sh.outline=prop.outline.map(p=>[+p[0],+p[1]]);
+    let area=0;
+    try{area=Ai(sh.outline)}catch(e){area=0}
+    if(area>0)sh.areaM2=+area.toFixed(3);
+    let scale=prop.scale||1,by=sh.byStorey||{};
+    for(let st in by){
+      let b=by[st];
+      if(!b||!b.outline||b.outline.length<3)continue;
+      let cx=0,cy=0;
+      for(let p of b.outline){cx+=+p[0];cy+=+p[1]}
+      cx/=b.outline.length;cy/=b.outline.length;
+      b.outline=b.outline.map(p=>[+(cx+(+p[0]-cx)*scale).toFixed(3),+(cy+(+p[1]-cy)*scale).toFixed(3)]);
+      try{b.area=+Ai(b.outline).toFixed(3)}catch(e){}
+    }
+  });
+  try{me((sh.name||id)+" enlarged to "+prop.wMm+"\u00D7"+prop.hMm+" mm")}catch(e){}
+};
+function sizeRiserPiece(riser,Q,settings){
+  settings=settings||(ce&&ce.settings)||{};
+  if(riser&&(riser.dMm>0||(riser.shape==="round"&&riser.wMm>0&&!(riser.hMm>0))))return sizeSection(Q,{vmax:settings.vmax,rmax:settings.rmax,k:settings.k,shape:"round",lockD:(riser.dMm||riser.wMm)/1000});
+  if(riser&&riser.wMm>0&&riser.hMm>0)return sizeSection(Q,{vmax:settings.vmax,rmax:settings.rmax,k:settings.k,shape:"rect",lockW:riser.wMm/1000,lockH:riser.hMm/1000});
+  let vmax=settings.vmax>0?+settings.vmax:5;
+  try{if(window.__kcVelFor)vmax=Math.min(+__kcVelFor("main")||vmax,settings.vmax>0?+settings.vmax:5)}catch(e){}
+  return sizeSection(Q,{vmax:vmax,rmax:settings.rmax,k:settings.k,maxW:settings.maxW,minW:settings.minW,step:settings.step,shape:riser&&riser.shape});
+}
+window.sizeRiserPiece=sizeRiserPiece;
+function zetaAreas(a,b){
+  let a1=(a&&a.w||0)*(a&&a.h||0),a2=(b&&b.w||0)*(b&&b.h||0);
+  if(!(a1>0)||!(a2>0))return 0;
+  let st=(ce&&ce.settings)||{};
+  let zT=st.zetaTrans!=null?+st.zetaTrans:.1;
+  return Math.max(a1,a2)/Math.min(a1,a2)>1.2?zT:0;
+}
+function zetaStep(sized,segId,parentOf,nodeId){
+  if(!sized||!parentOf)return 0;
+  let pid=parentOf[nodeId];
+  if(!pid||!sized[segId]||!sized[pid])return 0;
+  return zetaAreas(sized[segId],sized[pid]);
+}
+window.zetaStep=zetaStep;
+function zetaTeeOf(parentOf,sized,segId,nodeId,nodes,segs){
+  let st=(ce&&ce.settings)||{};
+  let zS=st.zetaStraight!=null?+st.zetaStraight:.15;
+  let zB=st.zetaBranch!=null?+st.zetaBranch:(st.zetaTee!=null?+st.zetaTee:.6);
+  let z=zB;
+  let seg=segs&&segs[segId],pid=parentOf&&parentOf[nodeId],up=pid&&segs&&segs[pid];
+  if(seg&&up&&nodes&&nodes[nodeId]){
+    let other=function(sg,nid){return sg.a===nid?sg.b:sg.a};
+    let downN=nodes[other(seg,nodeId)],upN=nodes[other(up,nodeId)],here=nodes[nodeId];
+    if(downN&&upN){
+      let ax=downN.x-here.x,ay=downN.y-here.y,bx=upN.x-here.x,by=upN.y-here.y;
+      let al=Math.hypot(ax,ay)||1,bl=Math.hypot(bx,by)||1;
+      let dot=(ax*bx+ay*by)/(al*bl);
+      let ang=Math.acos(Math.max(-1,Math.min(1,dot)));
+      if(ang>2.6)z=zS;
+    }
+  }
+  z+=zetaAreas(sized&&sized[segId],pid&&sized&&sized[pid]);
+  return z;
+}
+window.zetaTeeOf=zetaTeeOf;
+fy=(function(orig){return function(t,e,n){
+  let info=orig(t,e,n);
+  try{
+    for(let id in info){
+      let sh=(e.shafts||[]).find(s=>s.id===id);
+      if(!sh)continue;
+      let row=info[id];
+      let pick=function(sys,Q){
+        let best=null;
+        for(let rid in (ce.risers||{})){
+          let r=ce.risers[rid];
+          if(!r||r.shaftId!==id||r.sys!==sys)continue;
+          let pinned=r.dMm>0||(r.wMm>0&&r.hMm>0);
+          let fromNet=null;
+          if(!pinned&&typeof sn!="undefined"&&sn&&sn.risers&&sn.risers[rid]&&sn.risers[rid].pieces){
+            for(let p of sn.risers[rid].pieces){
+              if(!(p.Q>1))continue;
+              if(!fromNet||p.w*p.h>fromNet.w*fromNet.h)fromNet=p;
+            }
+          }
+          let sized=fromNet||sizeRiserPiece(r,Q,n);
+          if(sized&&(!best||sized.w*sized.h>best.w*best.h))best=sized;
+        }
+        return best;
+      };
+      let ps=pick("SUP",row.qSup),pe=pick("ETA",row.qEta);
+      if(ps)row.rSup=ps;
+      if(pe)row.rEta=pe;
+      let y=(row.rSup?row.rSup.w*row.rSup.h:0)+(row.rEta?row.rEta.w*row.rEta.h:0);
+      row.reqM2=y;
+      row.util=sh.areaM2>0?y/sh.areaM2:Infinity;
+      row.prop=row.util>1?shaftProposal(sh,y):null;
+    }
+  }catch(err){}
+  return info;
+}})(fy);
+function shaftFindings(){
+  let out=[];
+  if(typeof gi=="undefined"||!gi)return out;
+  let shafts=[];
+  try{shafts=z().shafts||[]}catch(e){shafts=[]}
+  for(let id in gi){
+    let row=gi[id];
+    if(!row||!(row.util>1))continue;
+    let sh=shafts.find(s=>s.id===id),prop=row.prop,name=(sh&&sh.name)||id;
+    let msg=name+" is too small for its risers";
+    if(prop)msg+=", proposed "+prop.wMm+"\u00D7"+prop.hMm+" mm";
+    let items=[];
+    if(prop)items.push({text:"Enlarge shaft to "+prop.wMm+"\u00D7"+prop.hMm+" mm",grow:id,x:sh&&sh.x,y:sh&&sh.y});
+    out.push({lvl:"warn",msg:msg,grow:id,items:items});
+  }
+  try{
+    let e=ce.settings||{};
+    if(typeof sn!="undefined"&&sn&&sn.risers){
+      for(let id in sn.risers){
+        let pcs=(sn.risers[id].pieces||[]).filter(p=>p.pinned&&(p.over||p.v>(e.vmax||5)+1e-6||p.R>(e.rmax||2)+1e-6));
+        if(!pcs.length)continue;
+        let name=(ce.risers[id]&&ce.risers[id].name)||id;
+        out.push({lvl:"warn",msg:name+" keeps a pinned riser size that breaks "+(e.vmax||5)+" m/s or "+(e.rmax||2)+" Pa/m.",items:pcs.map(p=>({text:Math.round(p.w*1000)+"\u00D7"+Math.round(p.h*1000)+" mm \u00B7 "+(p.v||0).toFixed(1)+" m/s"}))});
+      }
+    }
+  }catch(e){}
+  return out;
+}
+window.shaftFindings=shaftFindings;
+xI=(function(orig){return function(){
+  let t=orig();
+  try{
+    let e=ce.settings||{},vmax=e.vmax||5,rmax=e.rmax||2,items=[];
+    let segs=(typeof mt!="undefined"&&mt&&mt.segs)||{};
+    for(let id in segs){
+      let p=segs[id];
+      if(!p||!(p.Q>0)||!p.pinned)continue;
+      if(!(p.over||p.v>vmax+1e-6||p.R>rmax+1e-6))continue;
+      let xy={x:0,y:0};
+      try{xy=Fo(id)}catch(err){}
+      items.push({text:(p.shape==="round"?"\u00D8"+Math.round((p.d||p.w)*1000):Math.round(p.w*1000)+"\u00D7"+Math.round(p.h*1000))+" pinned \u00B7 "+$(p.v,1)+" m/s \u00B7 "+$(p.R,2)+" Pa/m",x:xy.x,y:xy.y,sel:id});
+    }
+    if(items.length)t.push({lvl:"warn",msg:items.length+" pinned duct(s) on "+G+" break "+vmax+" m/s or "+rmax+" Pa/m. Size kept.",items:items});
+  }catch(err){}
+  return t;
+}})(xI);

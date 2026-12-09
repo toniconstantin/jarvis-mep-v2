@@ -160,9 +160,10 @@ kI=function(){
   var box=Pe("#settings .body");
   if(!box)return;
   var c=z(),sz=c.rules&&c.rules.sz||{},aq=c.airQuantities&&c.airQuantities.rules||{};
-  var rows=[["vMax","Max. velocity","m/s",.5,sz.vMax],["rMax","Max. pressure gradient","Pa/m",.1,sz.rMax],["officeSpecific","Specific supply flow","m³/(h·m²)",.1,aq.officeSpecific],["ductH","Duct height","m",.05,sz.ductH],["maxW","Max. duct width","m",.05,sz.maxW],["zetaBend","ζ per 90° bend","",.05,sz.zetaBend],["wallClear","Clearance to wall","m",.05,sz.wallClear],["zetaTee","ζ per tee","",.05,sz.zetaTee]];
-  box.innerHTML=rows.map(function(r){return'<label class="pin">'+r[1]+' <span><input data-k="'+r[0]+'" type="number" step="'+r[3]+'" value="'+(r[4]==null?"":r[4])+'"> '+r[2]+"</span></label>"}).join("")+'<div class="muted small">One value, from the project rules. The rulebook shows the same number. Storey mains use the storey velocity there. Empty means the value is still missing.</div><div class="pbtns"><button type="button" class="mini" id="set-rules">Open project rules</button></div>';
-  box.querySelectorAll("input").forEach(function(n){n.onchange=function(){if(n.value==="")return;var s=+n.value;if(!(s>0))return;Ne(function(){var rules=xn();rules.sz=rules.sz||{};var bag=z().airQuantities.rules;if(n.dataset.k==="officeSpecific")bag.officeSpecific=s;else rules.sz[n.dataset.k]=s;p05eSyncAliases()})}});
+  var rows=[["vMax","Max. velocity","m/s",.5,sz.vMax],["rMax","Max. pressure gradient","Pa/m",.1,sz.rMax],["officeSpecific","Specific supply flow","m³/(h·m²)",.1,aq.officeSpecific],["ductH","Duct height","m",.05,sz.ductH],["maxW","Max. duct width","m",.05,sz.maxW],["zetaBend","ζ per 90° bend","",.05,sz.zetaBend],["zetaStraight","ζ tee straight","",.05,sz.zetaStraight],["zetaBranch","ζ tee branch","",.05,sz.zetaBranch],["zetaTrans","ζ transition","",.05,sz.zetaTrans],["wallClear","Clearance to wall","m",.05,sz.wallClear]];
+  var shape=sz.shape==="round"?"round":"rect";
+  box.innerHTML=rows.map(function(r){return'<label class="pin">'+r[1]+' <span><input data-k="'+r[0]+'" type="number" step="'+r[3]+'" value="'+(r[4]==null?"":r[4])+'"> '+r[2]+"</span></label>"}).join("")+'<label class="pin">Duct shape <span><select data-k="shape"><option value="rect"'+(shape!=="round"?" selected":"")+'>rectangular</option><option value="round"'+(shape==="round"?" selected":"")+'>round</option></select></span></label><div class="muted small">One value, from the project rules. The rulebook shows the same number. Rectangular sections grow in height before they go ultra-wide. Empty means the value is still missing.</div><div class="pbtns"><button type="button" class="mini" id="set-rules">Open project rules</button></div>';
+  box.querySelectorAll("input,select").forEach(function(n){n.onchange=function(){if(n.dataset.k==="shape"){Ne(function(){var rules=xn();rules.sz=rules.sz||{};rules.sz.shape=n.value==="round"?"round":"rect";p05eSyncAliases()});return}if(n.value==="")return;var s=+n.value;if(!(s>=0))return;Ne(function(){var rules=xn();rules.sz=rules.sz||{};var bag=z().airQuantities.rules;if(n.dataset.k==="officeSpecific")bag.officeSpecific=s;else rules.sz[n.dataset.k]=s;p05eSyncAliases()})}});
   var b=document.getElementById("set-rules");if(b)b.onclick=function(){try{Vo(true,"checks")}catch(e){}};
 };
 Be=(function(orig){return function(t){p05eSyncAliases();return orig.call(this,t)}})(Be);
@@ -840,8 +841,9 @@ fO=(function(orig){return function(t){
   var html=orig(t);
   var sz=t.sz||{};
   var aq=z().airQuantities&&z().airQuantities.rules||{};
-  var fields=[["rMax","Max. pressure gradient","Pa/m",sz.rMax],["ductH","Duct height","m",sz.ductH],["maxW","Max. duct width","m",sz.maxW],["zetaBend","ζ per 90° bend","",sz.zetaBend],["zetaTee","ζ per tee","",sz.zetaTee],["wallClear","Clearance to wall","m",sz.wallClear],["officeSpecific","Specific supply flow","m³/(h·m²)",aq.officeSpecific]];
-  var edit=fields.map(function(f){return "<div class='rbr'><span class='l'>"+oe(f[1])+"</span><input type='number' step='any' data-rbsz='"+f[0]+"' value='"+(f[3]==null?"":f[3])+"'><span class='u'>"+oe(f[2])+"</span></div>"}).join("");
+  var fields=[["rMax","Max. pressure gradient","Pa/m",sz.rMax],["ductH","Duct height","m",sz.ductH],["maxW","Max. duct width","m",sz.maxW],["zetaBend","ζ per 90° bend","",sz.zetaBend],["zetaStraight","ζ tee straight","",sz.zetaStraight],["zetaBranch","ζ tee branch","",sz.zetaBranch],["zetaTrans","ζ transition","",sz.zetaTrans],["wallClear","Clearance to wall","m",sz.wallClear],["officeSpecific","Specific supply flow","m³/(h·m²)",aq.officeSpecific]];
+  var shape=sz.shape==="round"?"round":"rect";
+  var edit=fields.map(function(f){return "<div class='rbr'><span class='l'>"+oe(f[1])+"</span><input type='number' step='any' data-rbsz='"+f[0]+"' value='"+(f[3]==null?"":f[3])+"'><span class='u'>"+oe(f[2])+"</span></div>"}).join("")+"<div class='rbr'><span class='l'>Duct shape</span><select data-rbsz='shape'><option value='rect'"+(shape!=="round"?" selected":"")+">rectangular</option><option value='round'"+(shape==="round"?" selected":"")+">round</option></select><span class='u'>default rectangular</span></div>";
   var vels=["VEL-001","VEL-002","VEL-003"].map(function(id){
     var v="";try{v=na(z(),id,"v_max_ms")}catch(e){}
     return "<div class='rbr'><span class='l'><small class='rid'>"+id+"</small> Active in project</span><span>"+oe(v)+" m/s</span> <a href='#' data-gotolib='1'>Library</a></div>";
@@ -856,7 +858,14 @@ document.addEventListener("click",function(ev){
 },true);
 document.addEventListener("change",function(ev){
   var t=ev.target;
-  if(!t||!t.dataset||t.dataset.rbsz!=="officeSpecific")return;
+  if(!t||!t.dataset)return;
+  if(t.dataset.rbsz==="shape"){
+    var v=t.value==="round"?"round":"rect";
+    Ne(function(){var rules=xn();rules.sz=rules.sz||{};rules.sz.shape=v;try{p05eSyncAliases()}catch(e){}});
+    ev.stopPropagation();
+    return;
+  }
+  if(t.dataset.rbsz!=="officeSpecific")return;
   var s=+t.value;
   if(!(s>0))return;
   Ne(function(){var bag=z().airQuantities.rules;bag.officeSpecific=s;try{p05eSyncAliases()}catch(e){}});
@@ -960,7 +969,7 @@ V3=(function(orig){return function(t){var rows=[];try{rows=orig(t)||[]}catch(e){
 eL=(function(orig){return function(t){var ok=orig(t);try{if(ok&&ve&&ve.type==="damper"&&t&&!t.querySelector("#kcfire")){var box=document.createElement("div");box.id="kcfire";box.innerHTML=kcDamperHtml();var del=t.querySelector("#pdel");if(del&&del.parentNode)del.parentNode.insertBefore(box,del);else t.appendChild(box);kcWireDamper(box)}}catch(e){}return ok}})(eL);
 zv=(function(orig){return function(){if(ve&&ve.type==="damper"){var d=kcDampers().filter(function(n){return el(n)===ve.id})[0];if(d&&d.manual){var id=ve.id;Ne(function(){var c=z();c.manualDampers=(c.manualDampers||[]).filter(function(m){return el(m)!==id});if(c.damperMeta)delete c.damperMeta[id];if(c.fireDev)delete c.fireDev[id]});ve=null;me("Fire damper removed");return true}}return orig()}})(zv);
 K1=(function(orig){return function(){var pack=orig.apply(this,arguments);try{kcAttachFireDampers(pack)}catch(e){}return pack}})(K1);
-xI=(function(orig){return function(){var list=[];try{list=(orig()||[]).slice()}catch(e){list=[]}var fire=[];try{fire=kcFireFindings()||[]}catch(e){fire=[]}fire.forEach(function(f){if(!f||f.lvl==="ok")return;if(kcFireDismissed(f))return;list.push(f)});return list}})(xI);
+xI=(function(orig){return function(){var list=[];try{list=(orig()||[]).slice()}catch(e){list=[]}var fire=[];try{fire=kcFireFindings()||[]}catch(e){fire=[]}fire.forEach(function(f){if(!f||f.lvl==="ok")return;if(kcFireDismissed(f))return;list.push(f)});try{if(window.shaftFindings)list.push.apply(list,shaftFindings())}catch(e){}return list}})(xI);
 fO=(function(orig){return function(t){var html="";try{html=orig(t)||""}catch(e){html=""}try{html+=kcFireRuleHtml()}catch(e){}return html}})(fO);
 Jl=(function(orig){return function(){orig();try{document.querySelectorAll("#checks [data-firefix]").forEach(function(b){b.onclick=function(ev){ev.preventDefault();ev.stopPropagation();kcFirePropose()}})}catch(e){}}})(Jl);
 window.__kcFireCrossings=kcFireCrossings;

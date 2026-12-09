@@ -87,6 +87,10 @@ function p05eSyncAliases(){
     if(sz.maxW!=null)st.maxW=+sz.maxW;
     if(sz.zetaBend!=null)st.zetaBend=+sz.zetaBend;
     if(sz.zetaTee!=null)st.zetaTee=+sz.zetaTee;
+    if(sz.zetaStraight!=null)st.zetaStraight=+sz.zetaStraight;else if(st.zetaStraight==null)st.zetaStraight=.15;
+    if(sz.zetaBranch!=null)st.zetaBranch=+sz.zetaBranch;else if(st.zetaBranch==null)st.zetaBranch=st.zetaTee!=null?+st.zetaTee:.6;
+    if(sz.zetaTrans!=null)st.zetaTrans=+sz.zetaTrans;else if(st.zetaTrans==null)st.zetaTrans=.1;
+    if(sz.shape==="round"||sz.shape==="rect")st.shape=sz.shape;
     if(sz.wallClear!=null)st.wallClear=+sz.wallClear;
     var aq=c.airQuantities=c.airQuantities||{};aq.rules=aq.rules||{};
     if(aq.rules.officeSpecific!=null)st.specFlow=+aq.rules.officeSpecific;

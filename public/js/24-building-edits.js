@@ -897,7 +897,310 @@
       };
     })(Sv);
   }
+  window.ductTag = function (d) {
+    if (!d) return "";
+    var code = d.sys ? ({ SUP: "ZUL", ETA: "ABL", ODA: "AUL", EHA: "FOL" }[d.sys] || "") : "";
+    var size = d.w > 0 && d.h > 0 ? (d.shape === "round" ? "Ø" + $(d.w * 1e3) : $(d.w * 1e3) + "×" + $(d.h * 1e3)) : "";
+    var live = d.Q > 0 && d.sys && d.w > 0 && d.h > 0;
+    var s = [code, size].filter(Boolean).join(" · ");
+    if (live) s += (s ? " · " : "") + $(d.v, 1) + " m/s";
+    return s;
+  };
+  function ductStamp(ids, sys) {
+    if (!sys || !ids) return;
+    ids.forEach(function (id) {
+      var seg = Q().segs[id];
+      if (seg && !seg.sys) seg.sys = sys;
+    });
+  }
+  function ductSysNear(ids) {
+    var segs = Q().segs, nodes = Q().nodes, seen = {}, q = [];
+    (ids || []).forEach(function (id) {
+      var s = segs[id];
+      if (!s) return;
+      if (s.a) q.push(s.a);
+      if (s.b) q.push(s.b);
+    });
+    var step = 0;
+    while (q.length && step++ < 500) {
+      var id = q.shift();
+      if (!id || seen[id]) continue;
+      seen[id] = 1;
+      var n = nodes[id];
+      if (n && (n.kind === "terminal" || n.kind === "riser" || n.kind === "source")) {
+        if (n.sys) return n.sys;
+        if (n.kind === "riser" && ce.risers[n.riserId] && ce.risers[n.riserId].sys) return ce.risers[n.riserId].sys;
+      }
+      if (typeof mt !== "undefined" && mt.nodeSys && mt.nodeSys[id]) return mt.nodeSys[id];
+      for (var sid in segs) {
+        var sg = segs[sid];
+        if (!sg || (sg.a !== id && sg.b !== id)) continue;
+        if (sg.sys && ids.indexOf(sid) < 0) return sg.sys;
+        var o = sg.a === id ? sg.b : sg.a;
+        if (o && !seen[o]) q.push(o);
+      }
+    }
+    return null;
+  }
+  function ductOpenAsk() {
+    if (document.getElementById("airtype")) return;
+    window.__ductAsk = 1;
+    var e = document.createElement("div");
+    e.id = "airtype";
+    e.className = "panel";
+    e.dataset.duct = "1";
+    var rows = typeof hS !== "undefined" ? hS : [["SUP", "ZUL", "1"], ["ETA", "ABL", "2"], ["ODA", "AUL", "3"], ["EHA", "FOL", "4"]];
+    e.innerHTML = '<div class="at-h">Air type of this duct</div><div class="at-b">' + rows.map(function (r) {
+      return '<button type="button" data-sys="' + r[0] + '" style="--c:' + (ps[r[0]] || "#888") + '"><i></i><b>' + r[1] + '</b><small>' + ((Br[r[0]] || "").split(" ").slice(1).join(" ")) + '</small><kbd>' + r[2] + '</kbd></button>';
+    }).join("") + '</div><div class="at-f">Once is enough. Esc leaves it unset.</div>';
+    document.body.appendChild(e);
+    var x = (typeof ks !== "undefined" && ks && ks.clientX) || innerWidth / 2;
+    var y = (typeof ks !== "undefined" && ks && ks.clientY) || 140;
+    e.style.left = Math.max(8, Math.min(innerWidth - 300, x + 14)) + "px";
+    e.style.top = Math.max(60, Math.min(innerHeight - 180, y + 10)) + "px";
+    e.addEventListener("pointerdown", function (ev) { ev.stopPropagation(); });
+    e.querySelectorAll("[data-sys]").forEach(function (b) {
+      b.onclick = function (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        window.ductApplySys(b.getAttribute("data-sys"));
+      };
+    });
+  }
+  window.ductApplySys = function (sys) {
+    window.__ductAsk = 0;
+    var el = document.getElementById("airtype");
+    if (el && el.dataset.duct) el.remove();
+    if (!sys) return;
+    __kcDrawMem = Object.assign({}, __kcDrawMem || {}, { sys: sys, picked: 1 });
+    try { Vn = sys; } catch (e) {}
+    var ids = (window.__ductStroke || []).slice();
+    if (typeof ve !== "undefined" && ve && ve.type === "seg" && ids.indexOf(ve.id) < 0) ids.push(ve.id);
+    Ne(function () { ductStamp(ids, sys); });
+    try { me((Br[sys] || sys) + " — remembered for this duct"); } catch (e) {}
+  };
+  window.ductNote = function (fresh) {
+    if (!fresh || !fresh.length) return;
+    window.__ductStroke = window.__ductStroke || [];
+    fresh.forEach(function (id) { if (window.__ductStroke.indexOf(id) < 0) window.__ductStroke.push(id); });
+    var found = null;
+    try { found = ductSysNear(fresh); } catch (e) {}
+    var sys = found || (__kcDrawMem && __kcDrawMem.sys) || null;
+    if (sys) {
+      var ids = found ? (window.__ductStroke || []).slice() : fresh;
+      ids.forEach(function (id) {
+        var seg = Q().segs[id];
+        if (!seg) return;
+        if (found || !seg.sys) seg.sys = sys;
+      });
+      if (found || !__kcDrawMem || __kcDrawMem.sys !== sys) __kcDrawMem = Object.assign({}, __kcDrawMem || {}, { sys: sys });
+      try { Vn = sys; } catch (e) {}
+      window.__ductAsk = 0;
+      var el = document.getElementById("airtype");
+      if (el && el.dataset.duct) el.remove();
+      try { Be(); } catch (e) {}
+      return;
+    }
+    if (!window.__ductAsked) {
+      window.__ductAsked = 1;
+      ductOpenAsk();
+    }
+  };
+  function ductFresh(before) {
+    var fresh = [];
+    try { for (var id in Q().segs) if (!before[id]) fresh.push(id); } catch (e) {}
+    return fresh;
+  }
+  if (typeof Ow === "function") {
+    Ow = (function (orig) {
+      return function (t) {
+        var starting = typeof Jt === "undefined" || !Jt;
+        if (starting) {
+          window.__ductStroke = [];
+          window.__ductAsked = 0;
+        }
+        var before = {};
+        try { for (var id in Q().segs) before[id] = 1; } catch (e) {}
+        var r = orig(t);
+        try { window.ductNote(ductFresh(before)); } catch (e) {}
+        return r;
+      };
+    })(Ow);
+  }
+  if (typeof ductFinish === "function") {
+    ductFinish = (function (orig) {
+      return function (world) {
+        var before = {};
+        try { for (var id in Q().segs) before[id] = 1; } catch (e) {}
+        var r = orig(world);
+        try { window.ductNote(ductFresh(before)); } catch (e) {}
+        return r;
+      };
+    })(ductFinish);
+  }
+  if (typeof Na === "function") {
+    Na = (function (orig) {
+      return function () {
+        window.__ductAsked = 0;
+        window.__ductAsk = 0;
+        var el = document.getElementById("airtype");
+        if (el && el.dataset.duct) el.remove();
+        return orig();
+      };
+    })(Na);
+  }
+  if (typeof _m === "function") {
+    _m = (function (orig) {
+      return function () {
+        var el = document.getElementById("airtype");
+        if (el && el.dataset.duct) el.remove();
+        window.__ductAsk = 0;
+        return orig();
+      };
+    })(_m);
+  }
+  if (typeof Ml === "function") {
+    Ml = (function (orig) {
+      return function (t, e) {
+        var r = orig(t, e);
+        try {
+          if (r && r.segs && t && t.segs) {
+            for (var id in r.segs) {
+              var raw = t.segs[id], c = r.segs[id];
+              if (c && !c.sys && raw && raw.sys) c.sys = raw.sys;
+            }
+          }
+        } catch (err) {}
+        return r;
+      };
+    })(Ml);
+  }
+  if (typeof Bp === "function") {
+    Bp = (function (orig) {
+      return function () {
+        var r = orig();
+        try {
+          var old = document.getElementById("kc-sys");
+          if (old) old.remove();
+          if (!ve || ve.type !== "seg") return r;
+          var el = Pe("#props");
+          if (!el || el.style.display === "none") return r;
+          var seg = Q().segs[ve.id], calc = mt.segs[ve.id];
+          if (!seg || seg.sys || (calc && calc.sys)) return r;
+          var d = document.createElement("div");
+          d.id = "kc-sys";
+          d.innerHTML = '<div class="muted small">Air type is not set yet.</div><div class="pbtns"><button type="button" data-sys="SUP">ZUL</button><button type="button" data-sys="ETA">ABL</button></div>';
+          el.appendChild(d);
+          d.querySelectorAll("button").forEach(function (b) {
+            b.onclick = function () {
+              window.__ductStroke = [ve.id];
+              window.ductApplySys(b.getAttribute("data-sys"));
+            };
+          });
+        } catch (e) {}
+        return r;
+      };
+    })(Bp);
+  }
+  if (typeof Fw === "function") {
+    Fw = (function (orig) {
+      return function (t) {
+        var r = orig(t);
+        try {
+          if (typeof At === "undefined" || At !== "duct" || typeof Jt === "undefined" || !Jt || !Jt.last || typeof $y === "undefined" || !$y || $y.phase !== "end" || !$y.end) return r;
+          if (!window.__ductBandMat) window.__ductBandMat = new cn({ color: 0xc026d3, transparent: true, opacity: 0.96, depthTest: false, depthWrite: false });
+          var z = (typeof Xt === "function" ? Xt() : 0) + 0.7;
+          var seq = [Jt.last];
+          if ($y.corner) seq.push($y.corner);
+          seq.push($y.end);
+          for (var i = 1; i < seq.length; i++) {
+            var p = seq[i - 1], q = seq[i];
+            var dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy);
+            if (d < 0.08) continue;
+            var m = new Je(new es(d, 0.16, 0.46), window.__ductBandMat);
+            m.position.copy(Oe((p.x + q.x) / 2, (p.y + q.y) / 2, z));
+            m.rotation.y = Math.atan2(dy, dx);
+            m.renderOrder = 40;
+            Ct.add(m);
+          }
+        } catch (e) {}
+        return r;
+      };
+    })(Fw);
+  }
   addEventListener("keydown", function (t) {
+    if (typeof At !== "undefined" && At === "duct" && Jt && !t.ctrlKey && !t.metaKey) {
+      var ae0 = document.activeElement;
+      if (!(ae0 && /^(INPUT|TEXTAREA|SELECT)$/.test(ae0.tagName)) && !document.getElementById("shpal")) {
+        var k0 = t.key;
+        if (/^[0-9.,]$/.test(k0)) {
+          t.preventDefault();
+          t.stopImmediatePropagation();
+          Vi += k0 === "," ? "." : k0;
+          $r = null;
+          try { $l(ks); } catch (e) {}
+          try { if (ks) Ol(ks); } catch (e) {}
+          return;
+        }
+        if (k0 === "Backspace" && Vi) {
+          t.preventDefault();
+          t.stopImmediatePropagation();
+          Vi = Vi.slice(0, -1);
+          try { $l(ks); } catch (e) {}
+          try { if (ks) Ol(ks); } catch (e) {}
+          return;
+        }
+        if (k0 === "Enter" || k0 === "NumpadEnter") {
+          t.preventDefault();
+          t.stopImmediatePropagation();
+          if (Vi) window.ductCommitTyped();
+          else {
+            var w0 = null;
+            try { if (ks) w0 = Nt(ks, Xt()); } catch (e2) {}
+            if ((!w0 || !isFinite(w0.x)) && typeof $y !== "undefined" && $y && $y.end) w0 = { x: $y.end.x, y: $y.end.y };
+            if (w0 && isFinite(w0.x)) {
+              try { Ow(w0); } catch (e3) {}
+              try { Fw(w0); } catch (e4) {}
+              try { $l(ks); } catch (e5) {}
+            }
+          }
+          return;
+        }
+        if (k0 === "Escape" || k0 === "Esc") {
+          try { if (typeof ovEscTransient === "function" && ovEscTransient()) return; } catch (e) {}
+          t.preventDefault();
+          t.stopImmediatePropagation();
+          Vi = "";
+          $r = null;
+          try { Na(); } catch (e) {}
+          try { Be(); } catch (e) {}
+          try { me("Segment cancelled"); } catch (e) {}
+          return;
+        }
+      }
+    }
+    if (window.__ductAsk && document.getElementById("airtype")) {
+      var pick = { "1": "SUP", "2": "ETA", "3": "ODA", "4": "EHA" }[t.key];
+      if (t.key === "Escape" || t.key === "Esc") {
+        t.preventDefault();
+        t.stopImmediatePropagation();
+        window.__ductAsk = 0;
+        var el = document.getElementById("airtype");
+        if (el && el.dataset.duct) el.remove();
+        return;
+      }
+      if (pick) {
+        t.preventDefault();
+        t.stopImmediatePropagation();
+        window.ductApplySys(pick);
+        return;
+      }
+      if (t.key === "Enter" || t.key === "NumpadEnter") {
+        t.preventDefault();
+        t.stopImmediatePropagation();
+        return;
+      }
+    }
     if (typeof At === "undefined" || At !== "duct" || !Jt) return;
     var ae = document.activeElement;
     if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return;
