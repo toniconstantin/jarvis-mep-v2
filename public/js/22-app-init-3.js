@@ -160,9 +160,11 @@ kI=function(){
   var box=Pe("#settings .body");
   if(!box)return;
   var c=z(),sz=c.rules&&c.rules.sz||{},aq=c.airQuantities&&c.airQuantities.rules||{};
-  var rows=[["vMax","Max. velocity","m/s",.5,sz.vMax],["rMax","Max. pressure gradient","Pa/m",.1,sz.rMax],["officeSpecific","Specific supply flow","m³/(h·m²)",.1,aq.officeSpecific],["ductH","Duct height","m",.05,sz.ductH],["maxW","Max. duct width","m",.05,sz.maxW],["zetaBend","ζ per 90° bend","",.05,sz.zetaBend],["zetaStraight","ζ tee straight","",.05,sz.zetaStraight],["zetaBranch","ζ tee branch","",.05,sz.zetaBranch],["zetaTrans","ζ transition","",.05,sz.zetaTrans],["wallClear","Clearance to wall","m",.05,sz.wallClear]];
+  var stg=ce.settings||{};
+  function zv(key,fb){if(sz[key]!=null&&sz[key]!=="")return sz[key];if(stg[key]!=null)return stg[key];return fb}
+  var rows=[["rMax","Max. pressure gradient","Pa/m",.1,sz.rMax!=null?sz.rMax:stg.rmax],["zetaBend","\u03B6 bend (90\u00B0)","",.05,zv("zetaBend",.3)],["zetaStraight","\u03B6 tee straight","",.05,zv("zetaStraight",.15)],["zetaBranch","\u03B6 tee branch","",.05,zv("zetaBranch",.6)],["zetaTrans","\u03B6 transition","",.05,zv("zetaTrans",.1)]];
   var shape=sz.shape==="round"?"round":"rect";
-  box.innerHTML=rows.map(function(r){return'<label class="pin">'+r[1]+' <span><input data-k="'+r[0]+'" type="number" step="'+r[3]+'" value="'+(r[4]==null?"":r[4])+'"> '+r[2]+"</span></label>"}).join("")+'<label class="pin">Duct shape <span><select data-k="shape"><option value="rect"'+(shape!=="round"?" selected":"")+'>rectangular</option><option value="round"'+(shape==="round"?" selected":"")+'>round</option></select></span></label><div class="muted small">One value, from the project rules. The rulebook shows the same number. Rectangular sections grow in height before they go ultra-wide. Empty means the value is still missing.</div><div class="pbtns"><button type="button" class="mini" id="set-rules">Open project rules</button></div>';
+  box.innerHTML=rows.map(function(r){return'<label class="pin">'+r[1]+' <span><input data-k="'+r[0]+'" type="number" step="'+r[3]+'" value="'+(r[4]==null?"":r[4])+'"> '+r[2]+"</span></label>"}).join("")+'<label class="pin">Duct shape <span><select data-k="shape"><option value="rect"'+(shape!=="round"?" selected":"")+'>rectangular</option><option value="round"'+(shape==="round"?" selected":"")+'>round</option></select></span></label><div class="muted small">\u03B6 is per project. A change recalculates \u0394p. Duct height comes from the flow, not from a fixed height.</div><div class="pbtns"><button type="button" class="mini" id="set-rules">Open project rules</button></div>';
   box.querySelectorAll("input,select").forEach(function(n){n.onchange=function(){if(n.dataset.k==="shape"){Ne(function(){var rules=xn();rules.sz=rules.sz||{};rules.sz.shape=n.value==="round"?"round":"rect";p05eSyncAliases()});return}if(n.value==="")return;var s=+n.value;if(!(s>=0))return;Ne(function(){var rules=xn();rules.sz=rules.sz||{};var bag=z().airQuantities.rules;if(n.dataset.k==="officeSpecific")bag.officeSpecific=s;else rules.sz[n.dataset.k]=s;p05eSyncAliases()})}});
   var b=document.getElementById("set-rules");if(b)b.onclick=function(){try{Vo(true,"checks")}catch(e){}};
 };
@@ -201,27 +203,16 @@ window.__kcVelLimit=function(seg){
   return window.__kcVelFor(d||"dist");
 };
 window.__kcRiserOther=function(node,net){
-  if(!node||!node.riserId)return 0;
+  if(!node||!node.riserId||typeof riserLocalQ!=="function")return 0;
+  var nodes=net&&net.nodes||{};
+  var hasAhu=false;
+  for(var id in nodes){var n=nodes[id];if(n&&n.kind==="source"&&n.ahuId){hasAhu=true;break}}
+  if(!hasAhu)return 0;
   var q=0;
-  var same=net&&net.nodes;
   for(var st in (ce.storeys||{})){
     var bag=ce.storeys[st];
-    if(!bag||bag.nodes===same)continue;
-    var nodes=bag.nodes||{},segs=bag.segs||{},rid=null;
-    for(var id in nodes){
-      var n=nodes[id];
-      if(n&&n.kind==="riser"&&n.riserId===node.riserId&&(!node.sys||!n.sys||n.sys===node.sys)){rid=id;break}
-    }
-    if(!rid)continue;
-    var calc=Us[st];
-    if(calc&&calc.segs){
-      for(var sid in segs){
-        var sg=segs[sid];
-        if(!sg||(sg.a!==rid&&sg.b!==rid))continue;
-        var info=calc.segs[sid];
-        if(info&&info.Q>0)q+=info.Q;
-      }
-    }
+    if(!bag||bag.nodes===nodes)continue;
+    q+=riserLocalQ(st,node.riserId);
   }
   return Math.round(q);
 };
@@ -841,7 +832,7 @@ fO=(function(orig){return function(t){
   var html=orig(t);
   var sz=t.sz||{};
   var aq=z().airQuantities&&z().airQuantities.rules||{};
-  var fields=[["rMax","Max. pressure gradient","Pa/m",sz.rMax],["ductH","Duct height","m",sz.ductH],["maxW","Max. duct width","m",sz.maxW],["zetaBend","ζ per 90° bend","",sz.zetaBend],["zetaStraight","ζ tee straight","",sz.zetaStraight],["zetaBranch","ζ tee branch","",sz.zetaBranch],["zetaTrans","ζ transition","",sz.zetaTrans],["wallClear","Clearance to wall","m",sz.wallClear],["officeSpecific","Specific supply flow","m³/(h·m²)",aq.officeSpecific]];
+  var fields=[["rMax","Max. pressure gradient","Pa/m",sz.rMax],["maxW","Max. duct width","m",sz.maxW],["zetaBend","ζ per 90° bend","",sz.zetaBend],["zetaStraight","ζ tee straight","",sz.zetaStraight],["zetaBranch","ζ tee branch","",sz.zetaBranch],["zetaTrans","ζ transition","",sz.zetaTrans],["wallClear","Clearance to wall","m",sz.wallClear],["officeSpecific","Specific supply flow","m³/(h·m²)",aq.officeSpecific]];
   var shape=sz.shape==="round"?"round":"rect";
   var edit=fields.map(function(f){return "<div class='rbr'><span class='l'>"+oe(f[1])+"</span><input type='number' step='any' data-rbsz='"+f[0]+"' value='"+(f[3]==null?"":f[3])+"'><span class='u'>"+oe(f[2])+"</span></div>"}).join("")+"<div class='rbr'><span class='l'>Duct shape</span><select data-rbsz='shape'><option value='rect'"+(shape!=="round"?" selected":"")+">rectangular</option><option value='round'"+(shape==="round"?" selected":"")+">round</option></select><span class='u'>default rectangular</span></div>";
   var vels=["VEL-001","VEL-002","VEL-003"].map(function(id){
@@ -865,12 +856,19 @@ document.addEventListener("change",function(ev){
     ev.stopPropagation();
     return;
   }
+  var zk=t.dataset.rbsz;
+  if(zk==="zetaBend"||zk==="zetaStraight"||zk==="zetaBranch"||zk==="zetaTrans"||zk==="rMax"||zk==="maxW"||zk==="wallClear"){
+    var zs=+t.value;
+    if(!(zs>=0))return;
+    Ne(function(){var rules=xn();rules.sz=rules.sz||{};rules.sz[zk]=zs;try{p05eSyncAliases()}catch(e){}});
+    ev.stopPropagation();
+    return;
+  }
   if(t.dataset.rbsz!=="officeSpecific")return;
   var s=+t.value;
   if(!(s>0))return;
   Ne(function(){var bag=z().airQuantities.rules;bag.officeSpecific=s;try{p05eSyncAliases()}catch(e){}});
 },true);
-kI=function(){try{Vo(true,"checks")}catch(e){}};
 Pt=(function(orig){return function(){
   var r=orig.apply(this,arguments);
   try{kcCatMount()}catch(e){}
@@ -896,10 +894,27 @@ Be=(function(orig){return function(t){
 }})(Be);
 addEventListener("resize",function(){try{kcClampJarvis()}catch(e){}});
 try{
-  var sb=document.getElementById("setbtn");
-  if(sb&&sb.parentNode)sb.parentNode.removeChild(sb);
-  var panel=document.getElementById("settings");
-  if(panel&&panel.parentNode)panel.parentNode.removeChild(panel);
+  if(!document.getElementById("settings")){
+    var panel=document.createElement("div");
+    panel.id="settings";
+    panel.className="panel";
+    panel.innerHTML='<div class="ttl">Duct \u03B6 <button type="button" class="close" id="setx">\u00D7</button></div><div class="body"></div>';
+    document.body.appendChild(panel);
+    document.getElementById("setx").onclick=function(){panel.classList.remove("show")};
+  }
+  if(!document.getElementById("setbtn")){
+    var topEl=document.getElementById("top");
+    var help=document.getElementById("helpbtn");
+    var sb=document.createElement("button");
+    sb.id="setbtn";
+    sb.type="button";
+    sb.className="ib";
+    sb.title="Duct \u03B6 \u2014 bend, tee, transition";
+    sb.textContent="\u03B6";
+    if(topEl&&help)topEl.insertBefore(sb,help);else if(topEl)topEl.appendChild(sb);
+  }
+  var sb2=document.getElementById("setbtn");
+  if(sb2)sb2.onclick=function(){try{ovCloseTransient()}catch(e){}try{kI()}catch(e){}var sp=document.getElementById("settings");if(sp)sp.classList.toggle("show")};
 }catch(e){}
 try{
   if(!document.getElementById("kccatcss")){

@@ -83,7 +83,6 @@ function p05eSyncAliases(){
     c.rules=c.rules||{};var sz=c.rules.sz=c.rules.sz||{},st=ce.settings||(ce.settings={});
     delete sz.vMax;delete sz.vStorey;
     if(sz.rMax!=null)st.rmax=+sz.rMax;
-    if(sz.ductH!=null)st.ductH=+sz.ductH;
     if(sz.maxW!=null)st.maxW=+sz.maxW;
     if(sz.zetaBend!=null)st.zetaBend=+sz.zetaBend;
     if(sz.zetaTee!=null)st.zetaTee=+sz.zetaTee;

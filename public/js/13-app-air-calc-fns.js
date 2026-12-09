@@ -170,10 +170,10 @@ function sizeLimits(opt){
   let aspect=4;
   try{let a=na(null,"VEL-005","aspect_max");if(a>0)aspect=+a}catch(e){}
   if(opt.aspect>0)aspect=+opt.aspect;
-  let minW=opt.minW>0?+opt.minW:(st.minW>0?+st.minW:.2);
+  let minW=opt.minW>0?+opt.minW:.1;
   let step=opt.step>0?+opt.step:(st.step>0?+st.step:.05);
   let maxW=opt.maxW>0?+opt.maxW:(st.maxW>0?+st.maxW:2);
-  let maxH=opt.maxH>0?+opt.maxH:1;
+  let maxH=opt.maxH>0?+opt.maxH:maxW;
   let k=opt.k!=null?opt.k:(st.k!=null?st.k:1.5e-4);
   let shape=opt.shape;
   if(shape!=="round"){
@@ -181,7 +181,7 @@ function sizeLimits(opt){
   }
   if(shape!=="round")shape="rect";
   if(!(step>0))step=.05;
-  if(!(minW>0))minW=.2;
+  if(!(minW>0))minW=.1;
   return{vmax:vmax,rmax:rmax,aspect:aspect,minW:minW,step:step,maxW:maxW,maxH:maxH,k:k,shape:shape};
 }
 function sizeRound(Q,L,lockD){
@@ -221,7 +221,11 @@ function sizeRect(Q,L){
         if(!b)return true;
         if(a.area<b.area-1e-6)return true;
         if(b.area<a.area-1e-6)return false;
-        if(a.h>b.h+1e-9)return true;
+        let aspect=function(x){let s=Math.min(x.w,x.h);return s>0?Math.max(x.w,x.h)/s:99};
+        let da=aspect(a),db=aspect(b);
+        if(da<db-1e-6)return true;
+        if(db<da-1e-6)return false;
+        if(a.w+1e-9>=a.h&&b.h>b.w+1e-9)return true;
         return false;
       };
       let row=Object.assign({},hyd,{area:area});
@@ -243,12 +247,8 @@ function sizeSection(Q,opt){
   opt=opt||{};
   Q=+Q||0;
   let L=sizeLimits(opt);
-  if(opt.ductH>0){
-    let base=.25;
-    try{if(ce&&ce.settings&&ce.settings.ductH>0)base=+ce.settings.ductH}catch(e){}
-    if(opt.ductH<base-1e-6)L.maxH=Math.min(L.maxH,opt.ductH);
-  }
-  if(opt.maxH>0)L.maxH=Math.min(L.maxH,opt.maxH);
+  if(opt.archH>0)L.maxH=Math.min(L.maxH,+opt.archH);
+  if(opt.maxH>0)L.maxH=Math.min(L.maxH,+opt.maxH);
   let lockD=opt.lockD>0?+opt.lockD:(opt.dMm>0?opt.dMm/1000:0);
   let lockW=opt.lockW>0?+opt.lockW:(opt.wMm>0?opt.wMm/1000:0);
   let lockH=opt.lockH>0?+opt.lockH:(opt.hMm>0?opt.hMm/1000:0);
@@ -271,32 +271,212 @@ function sizeSection(Q,opt){
   return sizeRect(Q,L);
 }
 window.sizeSection=sizeSection;
+function sizeLabel(s){
+  s=s||{};
+  var dim=s.shape==="round"?"\u00D8"+Math.round((s.d||s.w||0)*1000):Math.round((s.w||0)*1000)+"\u00D7"+Math.round((s.h||0)*1000);
+  var bits=[];
+  if(s.by)bits.push(s.by);
+  if(s.v>0){
+    bits.push((typeof $==="function"?$(s.v,1):(+s.v).toFixed(1))+" m/s");
+    bits.push((typeof $==="function"?$(s.R,2):(+s.R).toFixed(2))+" Pa/m");
+  }
+  if(s.over)bits.push("over limit");
+  return bits.length?dim+" \u00B7 "+bits.join(" \u00B7 "):dim;
+}
+function sizeAware(Q,opt){
+  opt=opt||{};
+  Q=+Q||0;
+  var cap=opt.archH>0?+opt.archH:(opt.maxH>0?+opt.maxH:0);
+  var base={};
+  for(var k in opt){
+    if(k==="maxH"||k==="archH"||k==="ductH")continue;
+    base[k]=opt[k];
+  }
+  var free=sizeSection(Q,base);
+  if(!(cap>0)||!(Q>0)||free.pinned)return free;
+  if(free.shape==="round"){
+    var d=free.d||free.h||0;
+    if(d<=cap+1e-6)return free;
+    var halfR=sizeSection(Q/2,base);
+    free.over=true;free.capped=true;free.capMm=Math.round(cap*1000);
+    free.proposal={n:2,Q:Q/2,w:halfR.w,h:halfR.h,text:"two parallel \u00D8"+Math.round((halfR.d||halfR.w||0)*1000)};
+    return free;
+  }
+  if(free.h<=cap+1e-6)return free;
+  var flat=sizeSection(Q,Object.assign({},base,{maxH:cap}));
+  if(!flat.over&&flat.h<=cap+1e-6){flat.capped=true;return flat}
+  var half=sizeSection(Q/2,Object.assign({},base,{maxH:cap}));
+  var dim=Math.round((half.w||0)*1000)+"\u00D7"+Math.round((half.h||0)*1000);
+  free.over=true;free.capped=true;free.capMm=Math.round(cap*1000);
+  free.proposal={n:2,Q:Q/2,w:half.w,h:half.h,text:half.over?("4:1 still does not fit the "+free.capMm+" mm void; two ducts of half the flow also exceed it"):("4:1 does not fit the "+free.capMm+" mm void; two parallel "+dim+" mm")};
+  return free;
+}
+window.sizeAware=sizeAware;
 gd=function(Q,e){
   e=e||{};
-  return sizeSection(Q,{vmax:e.vmax,rmax:e.rmax,maxW:e.maxW,minW:e.minW,step:e.step,k:e.k,ductH:e.ductH,shape:e.shape,maxH:e.maxH,aspect:e.aspect});
+  var opt={vmax:e.vmax,rmax:e.rmax,maxW:e.maxW,step:e.step,k:e.k,shape:e.shape,aspect:e.aspect};
+  if(e.archH>0)opt.archH=+e.archH;
+  else if(e.maxH>0)opt.archH=+e.maxH;
+  return sizeAware(Q,opt);
 };
-Jf=function(Q,e){return sizeSection(Q,e||{})};
+Jf=function(Q,e){return sizeAware(Q,e||{})};
 kC=function(Q,seg,n){
   seg=seg||{};n=n||{};
-  let round=seg.shape==="round"||seg.dMm>0;
-  if(seg.dMm>0||(round&&seg.wMm>0&&!(seg.hMm>0)))return sizeSection(Q,{vmax:n.vmax,rmax:n.rmax,k:n.k,shape:"round",lockD:(seg.dMm||seg.wMm)/1000});
-  if(seg.wMm>0){
-    let h=seg.hMm>0?seg.hMm/1000:(n.ductH>0?n.ductH:.25);
-    return sizeSection(Q,{vmax:n.vmax,rmax:n.rmax,k:n.k,shape:"rect",lockW:seg.wMm/1000,lockH:h});
-  }
-  if(round)return sizeSection(Q,{vmax:n.vmax,rmax:n.rmax,k:n.k,maxW:n.maxW,minW:n.minW,step:n.step,ductH:n.ductH,shape:"round"});
+  var pin=!!(seg.sizeLock||seg.locked);
+  if(pin&&(seg.dMm>0||(seg.shape==="round"&&seg.wMm>0&&!(seg.hMm>0))))return sizeSection(Q,{vmax:n.vmax,rmax:n.rmax,k:n.k,shape:"round",lockD:(seg.dMm||seg.wMm)/1000});
+  if(pin&&seg.shape==="round"&&seg.wMm>0)return sizeSection(Q,{vmax:n.vmax,rmax:n.rmax,k:n.k,shape:"round",lockD:seg.wMm/1000});
+  if(pin&&seg.wMm>0&&seg.hMm>0)return sizeSection(Q,{vmax:n.vmax,rmax:n.rmax,k:n.k,shape:"rect",lockW:seg.wMm/1000,lockH:seg.hMm/1000});
   return gd(Q,n);
 };
-Oa=function(Q,vmax,headroom,round,wMm,hMm){
-  let opt={vmax:vmax,shape:round?"round":void 0};
-  if(headroom>0&&headroom<1.2)opt.maxH=Math.max(.2,Math.round(headroom/.05)*.05);
-  if(wMm>0&&hMm>0&&!round){opt.lockW=wMm/1000;opt.lockH=hMm/1000}
-  else if(wMm>0&&round){opt.lockD=wMm/1000;opt.shape="round"}
-  let s=sizeSection(Math.max(+Q||0,0),opt);
-  let tag=s.over?"over limit":(s.by||"velocity");
-  let label=s.shape==="round"?"\u00D8"+Math.round((s.d||s.w)*1000)+" \u00B7 "+tag:Math.round(s.w*1000)+"\u00D7"+Math.round(s.h*1000)+" \u00B7 "+tag;
-  return{w:s.w,h:s.h,round:s.shape==="round",label:label,by:s.by,v:s.v,R:s.R,over:!!s.over,pinned:!!s.pinned};
+function archCap(st){
+  var cap=0;
+  function take(mm){if(!(mm>0))return;var m=+mm/1000;cap=cap>0?Math.min(cap,m):m}
+  try{
+    var list=typeof Hn==="function"?Hn():[];
+    for(var i=0;i<list.length;i++){
+      var c=list[i];
+      if(!c||c.kind!=="maxDuctHeight"||!(c.maxHeightMm>0))continue;
+      if(st&&typeof Au==="function"&&!Au(c,st))continue;
+      var sel=c.selector||null;
+      if(sel&&(sel.use||sel.name||sel.nameContains||sel.room||(sel.rooms&&sel.rooms.length)))continue;
+      take(c.maxHeightMm);
+    }
+  }catch(e){}
+  try{
+    var zones=(z().zones&&z().zones[st])||[];
+    for(var i=0;i<zones.length;i++){
+      var zn=zones[i];
+      if(!zn)continue;
+      if(zn.maxVoidMm>0)take(zn.maxVoidMm);
+      if(zn.maxDuctHeightMm>0)take(zn.maxDuctHeightMm);
+    }
+  }catch(e){}
+  return cap>0?cap:0;
+}
+window.archCap=archCap;
+Oa=function(Q,vmax,headroom,round,wMm,hMm,storey){
+  var opt={vmax:vmax};
+  if(round)opt.shape="round";
+  var st=storey||window.__oaStorey||(typeof G!=="undefined"?G:null);
+  var cap=0;
+  try{if(st)cap=archCap(st)}catch(e){cap=0}
+  if(cap>0)opt.archH=cap;
+  var s=sizeAware(Math.max(+Q||0,0),opt);
+  return {w:s.w,h:s.h,d:s.d,round:s.shape==="round",label:sizeLabel(s),by:s.by,v:s.v,R:s.R,over:!!s.over,pinned:false,proposal:s.proposal||null,Q:+Q||0,capMm:s.capMm||0};
 };
+function riserTermQ(n,roomById,rq,counts,spec){
+  if(n.flowOverride>0)return n.flowOverride;
+  var room=n.roomId&&roomById[n.roomId];
+  var V=null;
+  try{if(rq&&room)V=rq(room,n.sys)}catch(e){V=null}
+  var c=counts[(n.roomId||"")+"|"+(n.sys||"")]||1;
+  var area=room&&room.area>0?+room.area:(n.area>0?+n.area:0);
+  if(V!=null&&V>0)return Math.round(V/c);
+  if(area>0)return Math.round(area*spec/c);
+  return 100;
+}
+window.riserLocalQ=function(st,riserId){
+  try{
+    var bag=ce.storeys&&ce.storeys[st];
+    if(!bag||!riserId)return 0;
+    var nodes=bag.nodes||{},segs=bag.segs||{};
+    var riserSys=null;
+    try{var rr=ce.risers&&ce.risers[riserId];if(rr)riserSys=rr.sys||null}catch(e){}
+    var roots=[];
+    for(var id in nodes){var n=nodes[id];if(n&&n.kind==="riser"&&n.riserId===riserId)roots.push(id)}
+    if(!roots.length)return 0;
+    var adj={};
+    for(var id in nodes)adj[id]=[];
+    for(var sid in segs){var sg=segs[sid];if(!sg||!adj[sg.a]||!adj[sg.b])continue;adj[sg.a].push(sg.b);adj[sg.b].push(sg.a)}
+    var rooms=[];
+    try{var rec=$e[st];rooms=(rec&&rec.data&&rec.data.rooms)||[]}catch(e){rooms=[]}
+    var roomById={};
+    for(var i=0;i<rooms.length;i++)if(rooms[i]&&rooms[i].id)roomById[rooms[i].id]=rooms[i];
+    var spec=3.3;
+    try{if(ce.settings&&ce.settings.specFlow>0)spec=+ce.settings.specFlow}catch(e){}
+    var rq=null;
+    try{if(typeof z_==="function")rq=z_(st)}catch(e){rq=null}
+    var storeyCounts={};
+    for(var id in nodes){
+      var n=nodes[id];
+      if(!n||n.kind!=="terminal")continue;
+      var key=(n.roomId||"")+"|"+(n.sys||"");
+      storeyCounts[key]=(storeyCounts[key]||0)+1;
+    }
+    var seenRoot={},sum=0,counted={},hadAhu=false;
+    for(var ri=0;ri<roots.length;ri++){
+      var root=roots[ri];
+      if(seenRoot[root])continue;
+      var comp={},cq=[root];
+      for(var i=0;i<cq.length;i++){
+        var cid=cq[i];if(comp[cid])continue;comp[cid]=1;seenRoot[cid]=1;
+        var nb=adj[cid]||[];
+        for(var j=0;j<nb.length;j++)if(!comp[nb[j]])cq.push(nb[j]);
+      }
+      var ahu=null;
+      for(var id in comp){var n=nodes[id];if(n&&n.kind==="source"&&n.ahuId){ahu=id;break}}
+      if(ahu)hadAhu=true;
+      var origin=ahu||root,parent={};parent[origin]=0;var q=[origin];
+      for(var i=0;i<q.length;i++){
+        var id=q[i],nb=adj[id]||[];
+        for(var j=0;j<nb.length;j++){var o=nb[j];if(!comp[o]||parent[o]!=null)continue;parent[o]=id;q.push(o)}
+      }
+      for(var id in comp){
+        if(counted[id])continue;
+        var n=nodes[id];
+        if(!n||n.kind!=="terminal")continue;
+        if(riserSys&&n.sys&&n.sys!==riserSys)continue;
+        if(ahu){
+          var cur=id,hit=false,g=0;
+          while(cur&&g++<800){if(cur===root){hit=true;break}cur=parent[cur]}
+          if(!hit)continue;
+        }
+        counted[id]=1;
+        sum+=riserTermQ(n,roomById,rq,storeyCounts,spec);
+      }
+    }
+    if(sum>0||hadAhu)return Math.round(sum);
+    var mates=0;
+    for(var id in (ce.risers||{})){
+      var r=ce.risers[id];
+      if(!r||(riserSys&&r.sys&&r.sys!==riserSys))continue;
+      for(var nid in nodes){var n=nodes[nid];if(n&&n.kind==="riser"&&n.riserId===id){mates++;break}}
+    }
+    if(mates!==1)return 0;
+    var all=0;
+    for(var id in nodes){
+      var n=nodes[id];
+      if(!n||n.kind!=="terminal")continue;
+      if(riserSys&&n.sys&&n.sys!==riserSys)continue;
+      all+=riserTermQ(n,roomById,rq,storeyCounts,spec);
+    }
+    return Math.round(all);
+  }catch(e){return 0}
+};
+function trunkGraphQ(t){
+  if(!t||!t.shaftId||!ce||!ce.risers)return null;
+  if(t.kind!=="ahu-shaft"&&t.kind!=="storey-main"&&t.kind!=="link")return null;
+  var sup=0,eta=0,any=false;
+  for(var id in ce.risers){
+    var r=ce.risers[id];
+    if(!r||r.shaftId!==t.shaftId)continue;
+    any=true;
+    var q=0;
+    if(t.kind==="ahu-shaft"){for(var st in ce.storeys)q+=riserLocalQ(st,id)}
+    else q=riserLocalQ(t.storey,id);
+    if(r.sys==="ETA"||r.sys==="EHA")eta+=q;else sup+=q;
+  }
+  if(!any)return null;
+  return {qSup:Math.round(sup),qEta:Math.round(eta)};
+}
+H3=(function(orig){return function(t){
+  var base={qSup:0,qEta:0};
+  try{base=orig(t)||base}catch(e){}
+  var g=null;
+  try{g=trunkGraphQ(t)}catch(e){g=null}
+  if(!g)return base;
+  return {qSup:g.qSup>0?g.qSup:+base.qSup||0,qEta:g.qEta>0?g.qEta:+base.qEta||0};
+}})(H3);
 function shaftProposal(sh,reqM2){
   if(!sh||!(reqM2>0))return null;
   let area=+sh.areaM2||0,poly=sh.outline||[];
@@ -342,11 +522,12 @@ window.shaftGrow=function(id){
 };
 function sizeRiserPiece(riser,Q,settings){
   settings=settings||(ce&&ce.settings)||{};
-  if(riser&&(riser.dMm>0||(riser.shape==="round"&&riser.wMm>0&&!(riser.hMm>0))))return sizeSection(Q,{vmax:settings.vmax,rmax:settings.rmax,k:settings.k,shape:"round",lockD:(riser.dMm||riser.wMm)/1000});
-  if(riser&&riser.wMm>0&&riser.hMm>0)return sizeSection(Q,{vmax:settings.vmax,rmax:settings.rmax,k:settings.k,shape:"rect",lockW:riser.wMm/1000,lockH:riser.hMm/1000});
+  var pin=!!(riser&&(riser.sizeLock||riser.locked));
+  if(pin&&(riser.dMm>0||(riser.shape==="round"&&riser.wMm>0&&!(riser.hMm>0))))return sizeSection(Q,{vmax:settings.vmax,rmax:settings.rmax,k:settings.k,shape:"round",lockD:(riser.dMm||riser.wMm)/1000});
+  if(pin&&riser.wMm>0&&riser.hMm>0)return sizeSection(Q,{vmax:settings.vmax,rmax:settings.rmax,k:settings.k,shape:"rect",lockW:riser.wMm/1000,lockH:riser.hMm/1000});
   let vmax=settings.vmax>0?+settings.vmax:5;
   try{if(window.__kcVelFor)vmax=Math.min(+__kcVelFor("main")||vmax,settings.vmax>0?+settings.vmax:5)}catch(e){}
-  return sizeSection(Q,{vmax:vmax,rmax:settings.rmax,k:settings.k,maxW:settings.maxW,minW:settings.minW,step:settings.step,shape:riser&&riser.shape});
+  return sizeSection(Q,{vmax:vmax,rmax:settings.rmax,k:settings.k,maxW:settings.maxW,step:settings.step,shape:riser&&riser.shape});
 }
 window.sizeRiserPiece=sizeRiserPiece;
 function zetaAreas(a,b){
@@ -452,17 +633,36 @@ window.shaftFindings=shaftFindings;
 xI=(function(orig){return function(){
   let t=orig();
   try{
-    let e=ce.settings||{},vmax=e.vmax||5,rmax=e.rmax||2,items=[];
+    let e=ce.settings||{},vmax=e.vmax||5,rmax=e.rmax||2,pinned=[],overs=[];
     let segs=(typeof mt!="undefined"&&mt&&mt.segs)||{};
     for(let id in segs){
       let p=segs[id];
-      if(!p||!(p.Q>0)||!p.pinned)continue;
-      if(!(p.over||p.v>vmax+1e-6||p.R>rmax+1e-6))continue;
+      if(!p||!(p.Q>0))continue;
       let xy={x:0,y:0};
       try{xy=Fo(id)}catch(err){}
-      items.push({text:(p.shape==="round"?"\u00D8"+Math.round((p.d||p.w)*1000):Math.round(p.w*1000)+"\u00D7"+Math.round(p.h*1000))+" pinned \u00B7 "+$(p.v,1)+" m/s \u00B7 "+$(p.R,2)+" Pa/m",x:xy.x,y:xy.y,sel:id});
+      let dim=p.shape==="round"?"\u00D8"+Math.round((p.d||p.w)*1000):Math.round(p.w*1000)+"\u00D7"+Math.round(p.h*1000);
+      if(p.pinned&&(p.over||p.v>vmax+1e-6||p.R>rmax+1e-6))pinned.push({text:dim+" pinned \u00B7 "+$(p.v,1)+" m/s \u00B7 "+$(p.R,2)+" Pa/m",x:xy.x,y:xy.y,sel:id});
+      else if(p.over&&!p.pinned){
+        let fix=p.proposal&&p.proposal.text?p.proposal.text:"flatter duct up to 4:1, or two parallel ducts";
+        overs.push({text:dim+" mm \u00B7 "+$(p.Q)+" m\u00B3/h \u00B7 "+$(p.v,1)+" m/s \u00B7 "+$(p.R,2)+" Pa/m. "+fix,x:xy.x,y:xy.y,sel:id});
+      }
     }
-    if(items.length)t.push({lvl:"warn",msg:items.length+" pinned duct(s) on "+G+" break "+vmax+" m/s or "+rmax+" Pa/m. Size kept.",items:items});
+    try{
+      let trunks=(z().trunks||[]).filter(function(tr){return tr&&tr.storey===G&&tr.status!=="ignored"});
+      for(let i=0;i<trunks.length;i++){
+        let flows=[];
+        try{flows=oo(trunks[i])||[]}catch(err){flows=[]}
+        for(let j=0;j<flows.length;j++){
+          let s=flows[j];
+          if(!s||!(s.Q>0)||!s.over)continue;
+          let fix=s.proposal&&s.proposal.text?s.proposal.text:"two parallel ducts";
+          let pt=trunks[i].pts&&trunks[i].pts[0];
+          overs.push({text:(s.label||"trunk")+" \u00B7 "+$(s.Q)+" m\u00B3/h. Not saved undersized. "+fix,x:pt?pt[0]:0,y:pt?pt[1]:0});
+        }
+      }
+    }catch(err){}
+    if(pinned.length)t.push({lvl:"warn",msg:pinned.length+" pinned duct(s) on "+G+" break "+vmax+" m/s or "+rmax+" Pa/m. Size kept.",items:pinned});
+    if(overs.length)t.push({lvl:"warn",msg:overs.length+" duct(s) on "+G+" do not fit the architect void. Sized for the flow; a flatter duct or two parallel ducts is proposed.",items:overs});
   }catch(err){}
   return t;
 }})(xI);
