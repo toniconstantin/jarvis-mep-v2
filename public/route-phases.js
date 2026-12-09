@@ -399,9 +399,14 @@
     S[id] = {
       id: id, a: a, b: b, sys: sys, duty: duty,
       w: side.w, h: side.h,
-      wMm: Math.round(side.w * 1000), hMm: Math.round(side.h * 1000),
+      shape: side.shape || "rect",
       origin: "jarvis",
     };
+    if (side.shape === "round") S[id].dMm = Math.round((side.d || side.w) * 1000);
+    else {
+      S[id].wMm = Math.round(side.w * 1000);
+      S[id].hMm = Math.round(side.h * 1000);
+    }
     return id;
   }
   function rewire(st, fromId, toId) {
@@ -456,20 +461,24 @@
     if (right && S[right] && seg.wMm) Object.assign(S[right], { w: seg.w, h: seg.h, wMm: seg.wMm, hMm: seg.hMm, duty: seg.duty });
     return nid;
   }
-  function section(q, duty) {
-    let v = 4;
+  function sizedPreview(q, duty) {
     const kind = duty === "main" ? "main" : (duty === "branch" || duty === "terminal" || duty === "flex" ? duty : "dist");
+    const opt = { duty: kind, _duty: kind };
+    if (kind === "branch" || kind === "terminal" || kind === "flex") opt.branch = true;
     if (window.__kcVelFor) {
-      try { const n = +window.__kcVelFor(kind); if (n > 0) v = n; } catch (e) { /* library */ }
+      try { const n = +window.__kcVelFor(kind); if (n > 0) opt.vmax = n; } catch (e) { /* library */ }
     }
-    const p = project();
-    const ductH = (p && p.settings && +p.settings.ductH) || 0.25;
-    const area = Math.max(80, q) / 3600 / v;
-    let w = area / ductH;
-    const steps = [0.2, 0.25, 0.315, 0.4, 0.5, 0.63, 0.8, 1, 1.25, 1.6, 2];
-    let ws = steps[steps.length - 1];
-    for (const s of steps) if (s >= w - 1e-6) { ws = s; break; }
-    return { w: ws, h: ductH };
+    try {
+      const st = typeof G !== "undefined" ? G : null;
+      if (st && window.archCap) { const cap = archCap(st); if (cap > 0) opt.archH = cap; }
+    } catch (e) { /* no cap */ }
+    let s = null;
+    try { if (window.sizeAware) s = sizeAware(Math.max(+q || 0, 0), opt); } catch (e) { s = null; }
+    if (!s) return { w: 0.1, h: 0.1, shape: "round" };
+    return { w: s.w, h: s.h, shape: s.shape, d: s.d || s.w };
+  }
+  function section(q, duty) {
+    return sizedPreview(q, duty);
   }
   function syncV() { /* velocity lives in the Library */ }
   function cleanPts(pts) {
@@ -781,25 +790,7 @@
     return steps[steps.length - 1];
   }
   function sectionFor(q, duty) {
-    let v = 4;
-    const kind = duty === "main" ? "main" : (duty === "branch" || duty === "terminal" || duty === "flex" ? duty : "dist");
-    if (window.__kcVelFor) {
-      try { const n = +window.__kcVelFor(kind); if (n > 0) v = n; } catch (e) { /* library */ }
-    }
-    const ratio = ruleNum("ratio", "ratio", 4) || 4;
-    const p = project();
-    const ductH = (p && p.settings && +p.settings.ductH) || 0.25;
-    const area = Math.max(40, q) / 3600 / v;
-    let h = ductH;
-    let w = area / h;
-    if (ruleOn("ratio") && h > 0 && w / h > ratio) {
-      h = Math.sqrt(area / ratio);
-      w = h * ratio;
-    }
-    w = snapSection(w);
-    h = snapSection(h);
-    if (ruleOn("ratio") && h > 0 && w / h > ratio + 0.05) h = snapSection(w / ratio);
-    return { w: w, h: h };
+    return sizedPreview(q, duty);
   }
   function sizeLocked(s) {
     return !!(s && (s.sizeLock || s.locked || s.manual));
@@ -808,11 +799,14 @@
     return !!(s && (s.wMm || s.hMm || s.dMm || s.w || s.h));
   }
   function wantSize(st, s) {
-    if (!s || s.flex || s.shape === "round") return null;
+    if (!s || s.flex) return null;
     const q = knownFlow(st, s, null);
     if (!(q > 20)) return null;
     const side = sectionFor(q, s.duty || s.level || "dist");
-    return { w: side.w, h: side.h, wMm: Math.round(side.w * 1000), hMm: Math.round(side.h * 1000) };
+    const round = side.shape === "round";
+    return round
+      ? { w: side.w, h: side.h, dMm: Math.round((side.d || side.w) * 1000), shape: "round" }
+      : { w: side.w, h: side.h, wMm: Math.round(side.w * 1000), hMm: Math.round(side.h * 1000), shape: "rect" };
   }
   function sourceDist(b) {
     const adj = {};
@@ -879,7 +873,20 @@
       for (const id of direct) if (b.segs[id]) walkUp(b, b.segs[id], dist, upstream);
       for (const id of direct) upstream.delete(id);
       const write = (s, side) => {
-        if (!side || s.wMm === side.wMm && s.hMm === side.hMm) return false;
+        if (!side) return false;
+        if (side.shape === "round") {
+          if (s.shape === "round" && s.dMm === side.dMm) return false;
+          s.shape = "round";
+          s.w = side.w;
+          s.h = side.h;
+          s.dMm = side.dMm;
+          delete s.wMm;
+          delete s.hMm;
+          return true;
+        }
+        if (s.shape !== "round" && s.wMm === side.wMm && s.hMm === side.hMm) return false;
+        delete s.dMm;
+        s.shape = "rect";
         s.w = side.w;
         s.h = side.h;
         s.wMm = side.wMm;
@@ -889,7 +896,7 @@
       };
       const consider = (id, mode) => {
         const s = b.segs[id];
-        if (!s || s.flex || s.shape === "round") return;
+        if (!s || s.flex) return;
         const a = b.nodes[s.a], bn = b.nodes[s.b];
         if (!a || !bn || a.kind === "terminal" || bn.kind === "terminal") return;
         const side = wantSize(st, s);

@@ -165,10 +165,9 @@ kI=function(){
   var c=z(),sz=c.rules&&c.rules.sz||{},aq=c.airQuantities&&c.airQuantities.rules||{};
   var stg=ce.settings||{};
   function zv(key,fb){if(sz[key]!=null&&sz[key]!=="")return sz[key];if(stg[key]!=null)return stg[key];return fb}
-  var rows=[["rMax","Max. pressure gradient","Pa/m",.1,sz.rMax!=null?sz.rMax:stg.rmax],["zetaBend","\u03B6 bend (90\u00B0)","",.05,zv("zetaBend",.3)],["zetaStraight","\u03B6 tee straight","",.05,zv("zetaStraight",.15)],["zetaBranch","\u03B6 tee branch","",.05,zv("zetaBranch",.6)],["zetaTrans","\u03B6 transition","",.05,zv("zetaTrans",.1)]];
-  var shape=sz.shape==="round"?"round":"rect";
-  box.innerHTML=rows.map(function(r){return'<label class="pin">'+r[1]+' <span><input data-k="'+r[0]+'" type="number" step="'+r[3]+'" value="'+(r[4]==null?"":r[4])+'"> '+r[2]+"</span></label>"}).join("")+'<label class="pin">Duct shape <span><select data-k="shape"><option value="rect"'+(shape!=="round"?" selected":"")+'>rectangular</option><option value="round"'+(shape==="round"?" selected":"")+'>round</option></select></span></label><div class="muted small">\u03B6 is per project. A change recalculates \u0394p. Duct height comes from the flow, not from a fixed height.</div><div class="pbtns"><button type="button" class="mini" id="set-rules">Open project rules</button></div>';
-  box.querySelectorAll("input,select").forEach(function(n){n.onchange=function(){if(n.dataset.k==="shape"){Ne(function(){var rules=xn();rules.sz=rules.sz||{};rules.sz.shape=n.value==="round"?"round":"rect";p05eSyncAliases()});return}if(n.value==="")return;var s=+n.value;if(!(s>=0))return;Ne(function(){var rules=xn();rules.sz=rules.sz||{};var bag=z().airQuantities.rules;if(n.dataset.k==="officeSpecific")bag.officeSpecific=s;else rules.sz[n.dataset.k]=s;p05eSyncAliases()})}});
+  var rows=[["rMax","Max. pressure gradient","Pa/m",.1,sz.rMax!=null?sz.rMax:stg.rmax],["zetaBend","\u03B6 bend (90\u00B0)","",.05,zv("zetaBend",.3)],["zetaStraight","\u03B6 tee straight","",.05,zv("zetaStraight",.15)],["zetaBranch","\u03B6 tee branch","",.05,zv("zetaBranch",.6)],["zetaTrans","\u03B6 transition","",.05,zv("zetaTrans",.1)],["roundMaxMm","Round up to","DN",1,sz.roundMaxMm!=null?sz.roundMaxMm:stg.roundMaxMm||315]];
+  box.innerHTML=rows.map(function(r){return'<label class="pin">'+r[1]+' <span><input data-k="'+r[0]+'" type="number" step="'+r[3]+'" value="'+(r[4]==null?"":r[4])+'"> '+r[2]+"</span></label>"}).join("")+'<div class="muted small">Round up to this DN (100\u2013630). Larger ducts are close to square, 50 mm steps. A flat duct (up to 4:1) is only a proposal when a max void is set. \u03B6 is per project. A change recalculates \u0394p.</div><div class="pbtns"><button type="button" class="mini" id="set-rules">Open project rules</button></div>';
+  box.querySelectorAll("input,select").forEach(function(n){n.onchange=function(){if(n.value==="")return;var s=+n.value;if(!(s>=0))return;Ne(function(){var rules=xn();rules.sz=rules.sz||{};var bag=z().airQuantities.rules;if(n.dataset.k==="officeSpecific")bag.officeSpecific=s;else rules.sz[n.dataset.k]=s;p05eSyncAliases()})}});
   var b=document.getElementById("set-rules");if(b)b.onclick=function(){try{Vo(true,"checks")}catch(e){}};
 };
 Be=(function(orig){return function(t){p05eSyncAliases();return orig.call(this,t)}})(Be);
@@ -307,6 +306,32 @@ vh=(function(orig){return function(t,e,n){
   if(!pt)kcDropStale();
   return orig(t,e,n);
 }})(vh);
+function offerMateMain(tr){
+  if(!tr||tr.kind!=="ahu-shaft"||!tr.shaftId||!tr.ahuId)return;
+  var sys=tr.sys||(typeof Vn!=="undefined"?Vn:"");
+  if(sys!=="SUP")return;
+  var cons=z();
+  var trunks=cons.trunks||(cons.trunks=[]);
+  if(trunks.some(function(t){return t&&t.sys==="ETA"&&t.shaftId===tr.shaftId&&t.ahuId===tr.ahuId&&t.status!=="ignored"}))return;
+  var ahu=(cons.ahus||[]).find(function(a){return a.id===tr.ahuId});
+  if(ahu&&ahu.type==="SUP")return;
+  var sh=(cons.shafts||[]).find(function(s){return s.id===tr.shaftId});
+  var pts=(tr.pts||[]).map(function(p){return [+p[0],+p[1]]});
+  if(pts.length<2)return;
+  try{
+    var xy=window.__ahuConnXY&&__ahuConnXY(tr.ahuId,"ETA");
+    if(xy)pts[0]=[+xy.x.toFixed(2),+xy.y.toFixed(2)];
+  }catch(e){}
+  try{
+    if(sh&&typeof rsPlanPoint==="function"){
+      var slot=rsPlanPoint(sh,"ETA");
+      if(slot)pts[pts.length-1]=[+slot.x.toFixed(2),+slot.y.toFixed(2)];
+    }
+  }catch(e2){}
+  trunks.push({id:"T-"+tr.ahuId+"-"+tr.shaftId+"-ETA",kind:"ahu-shaft",storey:tr.storey||G,ahuId:tr.ahuId,shaftId:tr.shaftId,sys:"ETA",pts:pts,status:"suggested",origin:"offer",gewerk:"ventilation"});
+  try{me("Matching extract main suggested. Confirm it on the main-line list to place the ABL line.")}catch(e3){}
+}
+window.offerMateMain=offerMateMain;
 $o=(function(orig){return function(){
   try{
     if(typeof pt!=="undefined"&&pt&&pt.ahuId&&pt.pts&&pt.pts.length>=2&&ao==="main"&&typeof I$==="function"){
@@ -322,6 +347,7 @@ $o=(function(orig){return function(){
       var tr=trunks[trunks.length-1];
       if(tr){tr.status="confirmed";if(!tr.origin)tr.origin="engineer";if(!tr.gewerk)tr.gewerk="ventilation"}
       try{me("Main line saved")}catch(e){}
+      try{offerMateMain(tr)}catch(e2){}
     }
   }catch(e){}
   return r;
@@ -841,9 +867,8 @@ fO=(function(orig){return function(t){
   var html=orig(t);
   var sz=t.sz||{};
   var aq=z().airQuantities&&z().airQuantities.rules||{};
-  var fields=[["rMax","Max. pressure gradient","Pa/m",sz.rMax],["maxW","Max. duct width","m",sz.maxW],["zetaBend","ζ per 90° bend","",sz.zetaBend],["zetaStraight","ζ tee straight","",sz.zetaStraight],["zetaBranch","ζ tee branch","",sz.zetaBranch],["zetaTrans","ζ transition","",sz.zetaTrans],["wallClear","Clearance to wall","m",sz.wallClear],["officeSpecific","Specific supply flow","m³/(h·m²)",aq.officeSpecific]];
-  var shape=sz.shape==="round"?"round":"rect";
-  var edit=fields.map(function(f){return "<div class='rbr'><span class='l'>"+oe(f[1])+"</span><input type='number' step='any' data-rbsz='"+f[0]+"' value='"+(f[3]==null?"":f[3])+"'><span class='u'>"+oe(f[2])+"</span></div>"}).join("")+"<div class='rbr'><span class='l'>Duct shape</span><select data-rbsz='shape'><option value='rect'"+(shape!=="round"?" selected":"")+">rectangular</option><option value='round'"+(shape==="round"?" selected":"")+">round</option></select><span class='u'>default rectangular</span></div>";
+  var fields=[["rMax","Max. pressure gradient","Pa/m",sz.rMax],["maxW","Max. duct width","m",sz.maxW],["roundMaxMm","Round up to","DN",sz.roundMaxMm!=null?sz.roundMaxMm:315],["zetaBend","ζ per 90° bend","",sz.zetaBend],["zetaStraight","ζ tee straight","",sz.zetaStraight],["zetaBranch","ζ tee branch","",sz.zetaBranch],["zetaTrans","ζ transition","",sz.zetaTrans],["wallClear","Clearance to wall","m",sz.wallClear],["officeSpecific","Specific supply flow","m³/(h·m²)",aq.officeSpecific]];
+  var edit=fields.map(function(f){return "<div class='rbr'><span class='l'>"+oe(f[1])+"</span><input type='number' step='any' data-rbsz='"+f[0]+"' value='"+(f[3]==null?"":f[3])+"'><span class='u'>"+oe(f[2])+"</span></div>"}).join("");
   var vels=["VEL-001","VEL-002","VEL-003"].map(function(id){
     var v="";try{v=na(z(),id,"v_max_ms")}catch(e){}
     return "<div class='rbr'><span class='l'><small class='rid'>"+id+"</small> Active in project</span><span>"+oe(v)+" m/s</span> <a href='#' data-gotolib='1'>Library</a></div>";
@@ -860,13 +885,11 @@ document.addEventListener("change",function(ev){
   var t=ev.target;
   if(!t||!t.dataset)return;
   if(t.dataset.rbsz==="shape"){
-    var v=t.value==="round"?"round":"rect";
-    Ne(function(){var rules=xn();rules.sz=rules.sz||{};rules.sz.shape=v;try{p05eSyncAliases()}catch(e){}});
     ev.stopPropagation();
     return;
   }
   var zk=t.dataset.rbsz;
-  if(zk==="zetaBend"||zk==="zetaStraight"||zk==="zetaBranch"||zk==="zetaTrans"||zk==="rMax"||zk==="maxW"||zk==="wallClear"){
+  if(zk==="zetaBend"||zk==="zetaStraight"||zk==="zetaBranch"||zk==="zetaTrans"||zk==="rMax"||zk==="maxW"||zk==="wallClear"||zk==="roundMaxMm"){
     var zs=+t.value;
     if(!(zs>=0))return;
     Ne(function(){var rules=xn();rules.sz=rules.sz||{};rules.sz[zk]=zs;try{p05eSyncAliases()}catch(e){}});
