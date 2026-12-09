@@ -803,6 +803,152 @@
     } catch (e4) {}
   }
 
+  window.ductReadLen = function () {
+    if (window.__ductLen > 0.05) return +window.__ductLen;
+    if (typeof Vi === "string" && Vi) {
+      var n = parseFloat(String(Vi).replace(",", "."));
+      if (n > 0.05) return n;
+    }
+    return null;
+  };
+  window.ductCommitTyped = function () {
+    var len = window.ductReadLen();
+    if (!(len > 0.05)) {
+      Vi = "";
+      try { $l(ks); } catch (e) {}
+      return;
+    }
+    var w = null;
+    try { if (ks) w = Nt(ks, Xt()); } catch (e) {}
+    if ((!w || !isFinite(w.x)) && typeof $y !== "undefined" && $y && $y.end) w = { x: $y.end.x, y: $y.end.y };
+    if ((!w || !isFinite(w.x)) && Jt && Jt.last) w = { x: Jt.last.x + (Jt.last.aim ? Math.cos(Jt.last.aim) : 1), y: Jt.last.y + (Jt.last.aim ? Math.sin(Jt.last.aim) : 0) };
+    if (!w || !isFinite(w.x)) {
+      try { me("Move the mouse to set the direction"); } catch (e) {}
+      return;
+    }
+    window.__ductLen = len;
+    try { Ow(w); } finally { window.__ductLen = null; }
+    Vi = "";
+    $r = null;
+    try { Fw(w); } catch (e) {}
+    try { $l(ks); } catch (e) {}
+  };
+  if (typeof Sv === "function") {
+    Sv = (function (orig) {
+      function aimOf(t, last) {
+        var dx = t.x - last.x, dy = t.y - last.y, ang;
+        if (Math.hypot(dx, dy) > 0.02) ang = Math.atan2(dy, dx);
+        else if (typeof last.aim === "number") ang = last.aim;
+        else ang = 0;
+        var diagonal = typeof Ba !== "undefined" && Ba;
+        if (!diagonal) {
+          var step = Math.PI / 2, base = typeof $s === "number" ? $s : 0;
+          ang = base + Math.round((ang - base) / step) * step;
+        }
+        return ang;
+      }
+      function put(p, x, y, ang, exclude, snapEnd) {
+        var near = null;
+        if (snapEnd) { try { near = jd({ x: x, y: y }, exclude); } catch (e) {} }
+        if (near && near.d <= 0.25) {
+          p.end = { x: near.x, y: near.y };
+          p.endTg = near;
+          p.kind = near.type === "node" ? "end" : "on";
+        } else {
+          p.end = { x: x, y: y };
+          p.endTg = { type: "free", x: x, y: y };
+          p.kind = "free";
+        }
+        p.ang = ang;
+        p.corner = null;
+        p.line = null;
+        p.dir = { ang: ang, src: (typeof Ba !== "undefined" && Ba) ? "free" : "grid" };
+        return p;
+      }
+      return function (t) {
+        var p = orig(t);
+        if (!p || typeof Jt === "undefined" || !Jt || !Jt.last || !t) return p;
+        var len = window.ductReadLen();
+        var hit = p.endTg && (p.endTg.type === "node" || p.endTg.type === "seg" || p.endTg.type === "conn");
+        if (len == null && hit && !(typeof Ba !== "undefined" && Ba)) return p;
+        var ang = aimOf(t, Jt.last);
+        if (Math.hypot(t.x - Jt.last.x, t.y - Jt.last.y) > 0.02) Jt.last.aim = ang;
+        if (len == null && typeof Ba !== "undefined" && Ba) {
+          var near = null;
+          try { near = jd(t, Jt.lastNode); } catch (e) {}
+          if (near) {
+            p.end = { x: near.x, y: near.y };
+            p.endTg = near;
+            p.ang = Math.atan2(near.y - Jt.last.y, near.x - Jt.last.x);
+            p.corner = null;
+            p.kind = near.type === "node" ? "end" : "on";
+            p.dir = { ang: p.ang, src: "free" };
+            if (Math.hypot(near.x - Jt.last.x, near.y - Jt.last.y) > 0.02) Jt.last.aim = p.ang;
+          }
+          return p;
+        }
+        if (len == null) {
+          var dx = t.x - Jt.last.x, dy = t.y - Jt.last.y;
+          var along = dx * Math.cos(ang) + dy * Math.sin(ang);
+          if (along < 0.05) return p;
+          return put(p, +(Jt.last.x + along * Math.cos(ang)).toFixed(3), +(Jt.last.y + along * Math.sin(ang)).toFixed(3), ang, Jt.lastNode, false);
+        }
+        return put(p, +(Jt.last.x + len * Math.cos(ang)).toFixed(3), +(Jt.last.y + len * Math.sin(ang)).toFixed(3), ang, Jt.lastNode, true);
+      };
+    })(Sv);
+  }
+  addEventListener("keydown", function (t) {
+    if (typeof At === "undefined" || At !== "duct" || !Jt) return;
+    var ae = document.activeElement;
+    if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return;
+    if (document.getElementById("shpal")) return;
+    if (t.ctrlKey || t.metaKey) return;
+    var key = t.key;
+    if (/^[0-9.,]$/.test(key)) {
+      t.preventDefault();
+      t.stopImmediatePropagation();
+      Vi += key === "," ? "." : key;
+      $r = null;
+      try { $l(ks); } catch (e) {}
+      try { if (ks) Ol(ks); } catch (e) {}
+      return;
+    }
+    if (key === "Backspace" && Vi) {
+      t.preventDefault();
+      t.stopImmediatePropagation();
+      Vi = Vi.slice(0, -1);
+      try { $l(ks); } catch (e) {}
+      try { if (ks) Ol(ks); } catch (e) {}
+      return;
+    }
+    if (key === "Enter" || key === "NumpadEnter") {
+      t.preventDefault();
+      t.stopImmediatePropagation();
+      if (Vi) window.ductCommitTyped();
+      else {
+        var w = null;
+        try { if (ks) w = Nt(ks, Xt()); } catch (e2) {}
+        if ((!w || !isFinite(w.x)) && typeof $y !== "undefined" && $y && $y.end) w = { x: $y.end.x, y: $y.end.y };
+        if (w && isFinite(w.x)) {
+          try { Ow(w); } catch (e3) {}
+          try { Fw(w); } catch (e4) {}
+          try { $l(ks); } catch (e5) {}
+        }
+      }
+      return;
+    }
+    if (key === "Escape" || key === "Esc") {
+      try { if (typeof ovEscTransient === "function" && ovEscTransient()) return; } catch (e) {}
+      t.preventDefault();
+      t.stopImmediatePropagation();
+      Vi = "";
+      $r = null;
+      try { Na(); } catch (e) {}
+      try { Be(); } catch (e) {}
+      try { me("Segment cancelled"); } catch (e) {}
+    }
+  }, true);
+
   window.beOpen = open;
   window.beArm = arm;
   window.beApply = applyStorey;
