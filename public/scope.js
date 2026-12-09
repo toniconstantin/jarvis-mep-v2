@@ -355,9 +355,9 @@
     const cur = (J() && J().conceptStep) || "";
     if (!s) return "";
     if (s.k === "s7") return "Later";
-    if (!c) return "In progress";
+    if (!c) return s.k === cur ? "In progress" : "not started";
     const sc = ensure();
-    let status = "In progress";
+    let status = "not started";
     if (s.k === "s0") status = "Complete enough";
     else if (s.k === "s1") status = (project() && project().storeys && Object.keys(project().storeys).length) ? "Complete enough" : "Missing data";
     else if (s.k === "rq") {
@@ -381,12 +381,12 @@
         : 'Missing data · <a href="#" data-rqmiss="1" onclick="event.preventDefault();event.stopPropagation();window.__kcReqMiss&&window.__kcReqMiss()">' + miss + " rooms unassigned</a>";
     }
     else if (s.k === "b") status = c.airQuantities && c.airQuantities.status === "confirmed" ? "Complete enough" : "Missing data";
-    else if (s.k === "d") status = (c.ahus && c.ahus.length) ? "In progress" : "Missing data";
-    else if (s.k === "s4") status = (c.shafts && c.shafts.some((sh) => sh && sh.status !== "ignored")) ? "In progress" : "Missing data";
-    else if (s.k === "g") status = "In progress";
+    else if (s.k === "d") status = (c.ahus && c.ahus.length) ? "open" : "not started";
+    else if (s.k === "s4") status = (c.shafts && c.shafts.some((sh) => sh && sh.status !== "ignored")) ? "open" : "not started";
+    else if (s.k === "g") status = (c.trunks && c.trunks.length) ? "open" : "not started";
     else if (s.k === "h") {
       const detail = sc.phases.indexOf("LP5") >= 0 || sc.phases.indexOf("LP3") >= 0;
-      status = detail ? (s.warn ? "Missing data" : "In progress") : "Missing data";
+      status = detail ? (s.warn ? "Missing data" : "open") : "not started";
     }
     if (s.k === cur && status !== "Complete enough" && s.k !== "s7") status = status === "Missing data" ? "Missing data" : "In progress";
     return status;

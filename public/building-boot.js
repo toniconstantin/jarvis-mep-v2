@@ -453,6 +453,8 @@
   }
 
   function downloadBuilding() {
+    var ev = window.event;
+    if (!(ev && ev.isTrusted && (ev.type === "click" || ev.type === "keydown" || ev.type === "pointerup"))) return;
     var text = null;
     try { text = localStorage.getItem(KEY); } catch (e) { text = null; }
     if (!text) return;

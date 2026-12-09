@@ -49,9 +49,10 @@ body.jopen #concept,body.jopen #props{left:174px!important;max-height:calc(100vh
 body.jopen.roomsopen #concept,body.jopen.roomsopen #props,body.roomsopen.propson #props{max-height:calc(100vh - max(44vh, 260px) - 168px)!important}
 #dock button.ib svg,#top button.ib svg{width:20px;height:20px}
 #jbubble{bottom:46px!important}
-#rtbar,#cdwhy{bottom:48px!important}
+#rtbar{bottom:48px!important}
+#cdwhy{top:58px!important;left:12px!important;bottom:auto!important;right:auto!important;transform:none!important;z-index:40!important;max-width:min(480px,calc(100vw - 180px))!important}
 #rtbar.qflash{outline:2px solid #18B6D6}
-body.wheel-on #storeys{bottom:48px!important}
+body.wheel-on #storeys:not([data-userpos]){bottom:48px}
 `;
     document.head.appendChild(s);
   }
@@ -293,7 +294,8 @@ body.wheel-on #storeys{bottom:48px!important}
       csvbtn: "CSV",
       helpbtn: "Help",
       "v7-bldg": "Building",
-      "v8-filter": "Filter",
+      "v8-filter": "Box select",
+      cleanbtn: "Clean",
       jarvisbtn: "Jarvis"
     };
     root.querySelectorAll(":scope > button").forEach(function (b) {

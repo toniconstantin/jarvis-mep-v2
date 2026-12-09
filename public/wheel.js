@@ -84,7 +84,7 @@ body.jopen #top{max-width:calc(100vw - 444px);overflow:visible;flex-wrap:wrap}
 body.wheel-on #top>button{display:inline-flex!important;align-items:center;gap:4px;min-width:28px;min-height:28px;height:auto!important;width:auto!important;padding:3px 6px!important;font:700 11px/1.2 system-ui,sans-serif;flex:none}
 body.wheel-on #top>button svg{width:16px!important;height:16px!important;display:block!important;flex:none}
 body.wheel-on #top>button::after{content:attr(data-lbl);font-size:11px;font-weight:700;white-space:nowrap}
-body.wheel-on #storeys{bottom:48px}
+body.wheel-on #storeys:not([data-userpos]){bottom:48px}
 body.wheel-on #top .brand{cursor:grab}
 .w-user-closed{display:none!important}
 .wgrip{display:flex;align-items:center;gap:6px;height:22px;flex:none;cursor:grab;user-select:none;padding:0 2px 0 8px;color:#8a94a3}
@@ -724,6 +724,7 @@ body.wheel-on #top .brand{cursor:grab}
       el.dataset.wsize = "1";
       if (el.style.display === "block") el.style.display = "flex";
     }
+    el.dataset.userpos = "1";
     clearStoreys(el);
   }
   function clearStoreys(el) {
@@ -958,8 +959,9 @@ body.wheel-on #top .brand{cursor:grab}
     if (!drag) return;
     const el = drag.el;
     if (drag.moved && el.id) {
-      clearStoreys(el);
+      if (el.id !== "storeys") clearStoreys(el);
       state.pos[el.id] = { l: el.offsetLeft, t: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight };
+      el.dataset.userpos = "1";
       save();
     }
     drag.moved && el.id === "stepchip" && (el.dataset.suppress = "1");

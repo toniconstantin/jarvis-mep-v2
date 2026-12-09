@@ -228,8 +228,24 @@
     var bag = wallBag(G);
     bag.add.push({ id: "W" + Date.now().toString(36), x1: a.x, y1: a.y, x2: b.x, y2: b.y, flag: 1, splits: splits || [] });
   }
+  function wallInside(x, y) {
+    var data = null;
+    try { data = Nn($e[G]); } catch (e) { data = $e[G] && $e[G].data; }
+    var rings = data && data.outline || [];
+    if (!rings.length) return true;
+    for (var i = 0; i < rings.length; i++) {
+      var ring = rings[i] || {};
+      var outer = ring.outer || ring;
+      if (!outer || outer.length < 3 || typeof Sn !== "function" || !Sn(x, y, outer)) continue;
+      var holes = ring.holes || [];
+      var inHole = holes.some(function (h) { return h && h.length >= 3 && Sn(x, y, h); });
+      if (!inHole) return true;
+    }
+    return false;
+  }
   function commitWall(a, b) {
     if (Math.hypot(b.x - a.x, b.y - a.y) < 0.2) { me("That wall is too short"); return; }
+    if (!wallInside(a.x, a.y) || !wallInside(b.x, b.y)) { me("That wall sits outside the building footprint"); return; }
     var hits = roomsCut(a, b);
     Ne(function () {
       var prev = si;
@@ -326,7 +342,7 @@
   function deleteWallAt(p) {
     var w = nearestWall(p.x, p.y);
     if (!w) { me("No wall there"); return; }
-    Ne(function () { dropWall(w); note("Deleted a wall on " + G); });
+    Ne(function () { dropWall(w); });
     me("Wall removed. Undo brings it back.");
     render();
   }
@@ -625,12 +641,13 @@
         if(!r||r.shaftId!==sh.id)return;
         if(r.storeys&&r.storeys.length&&r.storeys.indexOf(G)<0)return;
         var xy=typeof riserXY==="function"?riserXY(r,G):{x:r.x,y:r.y};
-        var d=(r.sys===want?0:0.35);
+        var d=Math.hypot(xy.x-last[0],xy.y-last[1])+(r.sys===want?0:0.35);
+        if(d>1.6)return;
         if(!hold||d<hold.d)hold={d:d,r:r,x:xy.x,y:xy.y};
       });
       if(!hold&&typeof rsPlanPoint==="function"){
         var pl=rsPlanPoint(sh,want);
-        if(pl)target={x:pl.x,y:pl.y};
+        if(pl&&Math.hypot(pl.x-last[0],pl.y-last[1])<1.6)target={x:pl.x,y:pl.y};
       }else if(hold){
         target={x:hold.x,y:hold.y};
         pt.riserId=hold.r.id;
@@ -783,6 +800,8 @@
     if (ev.key === "i" || ev.key === "I") { ev.preventDefault(); open(); }
   });
 
+  window.__wallInside = wallInside;
+  window.__commitWall = commitWall;
   css();
   try { mountBar(); } catch (e) {}
   try {

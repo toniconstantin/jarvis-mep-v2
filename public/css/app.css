@@ -34,7 +34,7 @@ button{white-space:nowrap;font:inherit;border:0;background:#f1f4f8;border-radius
 .sep{width:1px;background:#e1e6ec;margin:4px 2px}.sysbtns{display:flex;flex-direction:column;gap:4px;justify-content:center}
 .sys{display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;padding:5px 9px;background:transparent}.sys.active{background:#1b2430;color:#fff}
 #hint{position:absolute;bottom:108px;left:50%;transform:translateX(-50%);background:rgba(27,36,48,.86);color:#fff;padding:6px 12px;border-radius:9px;font-size:12.5px;max-width:640px;text-align:center;pointer-events:none}
-#legend{bottom:118px;right:12px;padding:8px 10px;font-size:12px;display:flex;gap:10px;align-items:center}#legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+#legend{bottom:118px;right:12px;padding:8px 10px;font-size:12px;display:flex;gap:10px;align-items:center;z-index:36}#legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:4px;vertical-align:-1px}
 .vsfind{display:inline-block;width:9px;height:9px;border-radius:50%;background:#f59e0b;border:1.5px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.28)}
 .vsfind.bad{background:#e5484d}
 .vslock{display:inline-block;width:8px;height:6px;border:1.5px solid #1b2430;border-radius:1px;background:#fff;position:relative}
@@ -44,7 +44,7 @@ button{white-space:nowrap;font:inherit;border:0;background:#f1f4f8;border-radius
 #rooms tbody tr{cursor:pointer}#rooms tbody tr:hover{outline:1px solid #8aa0b8;outline-offset:-1px}#rooms tbody tr:hover td{background:transparent}#rooms tbody tr.sel:hover td{background:transparent}
 #tip{position:fixed;display:none;background:#1b2430;color:#fff;padding:7px 10px;border-radius:8px;font-size:12.5px;pointer-events:none;z-index:10;max-width:260px}
 #toast{position:absolute;top:70px;left:50%;transform:translateX(-50%) translateY(-10px);background:#1b2430;color:#fff;padding:8px 14px;border-radius:10px;opacity:0;transition:.25s;pointer-events:none}#toast.show{opacity:1;transform:translateX(-50%)}
-.lbl{pointer-events:none}.far .seglab{display:none}.veryfar .termlab{display:none}.veryfar .openlab{display:none}.termlab,.seglab,.srclab,.drawlab,.warnchip{white-space:nowrap;font-size:11px;font-weight:600;border-radius:6px;padding:1px 5px}
+body.drawing .kcdot,body.drawing .rrdot{pointer-events:none!important}.lbl{pointer-events:none}.far .seglab{display:none}.veryfar .termlab{display:none}.veryfar .openlab{display:none}.termlab,.seglab,.srclab,.drawlab,.warnchip{white-space:nowrap;font-size:11px;font-weight:600;border-radius:6px;padding:1px 5px}
 .termlab{background:#fff;border:2px solid;color:#1b2430}.seglab{background:rgba(255,255,255,.85);color:#3b4656}.srclab{color:#fff;font-size:12px;padding:3px 8px}
 .drawlab{background:#7b3fe4;color:#fff}.bendlab{background:rgba(27,36,48,.78);color:#fff;font-size:10.5px;border-radius:6px;padding:1px 5px;white-space:nowrap}.far .bendlab{display:none}
 #angbox{position:fixed;display:none;background:#7b3fe4;color:#fff;padding:5px 9px;border-radius:8px;font-size:12.5px;pointer-events:none;z-index:11}#angbox kbd{background:#9a6ef0;border-color:#b796f5;color:#fff}
@@ -164,7 +164,7 @@ body.focus .panel:not(#wt):not(#hx),body.focus #hint{display:none!important}body
 .rstamp{position:absolute;left:0;top:0;width:132px;background:rgba(255,255,255,.9);border:1px solid #c9d3de;border-radius:6px;padding:2px 5px;font-size:10px;line-height:1.25;color:#1b2430;box-shadow:0 1px 3px rgba(20,40,70,.12);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rstamp b{font-size:10.5px}.rstamp span{color:#4a5563}.rstamp s{text-decoration:none;font-weight:700}.rstamp s.su{color:#2f7de1}.rstamp s.ex{color:#c99200}.rstamp i{display:block;font-style:normal;font-size:9.5px;color:#0d6e86;font-weight:600}.rstamp i.bad{color:#c2410c}
 .rstamp em{display:inline-block;width:8px;height:8px;border-radius:2px;margin-left:4px;vertical-align:0}.rstamp.mini{width:auto;max-width:90px;padding:1px 4px;font-size:9.5px}.rstamp.other{opacity:.82;background:rgba(248,250,252,.82)}
-#wt{left:12px;top:12px;width:372px;max-height:calc(100% - 140px);padding:12px 14px;display:none;flex-direction:column;gap:7px;z-index:4;overflow:auto}body.wtopen #hud{display:none!important}body.wtopen #storeys{bottom:118px}
+#wt{left:12px;top:12px;width:372px;max-height:calc(100% - 140px);padding:12px 14px;display:none;flex-direction:column;gap:7px;z-index:4;overflow:auto}body.wtopen #hud{display:none!important}body.wtopen #storeys:not([data-userpos]){bottom:118px}
 #wt .wth{display:flex;align-items:center;gap:9px}#wt .wth small{display:block;color:#6b7686;font-size:11px}#wt .wth .mini{margin-left:auto}
 #wt .avatar,#jbubble .avatar{width:28px;height:28px;border-radius:50%;background:conic-gradient(#2f7de1,#7b3fe4,#2fb36b,#2f7de1);display:grid;place-items:center;color:#fff;font-weight:800;font-size:13px;flex:none}
 .wtdots{display:flex;align-items:center}.wtdots button{width:24px;height:24px;border-radius:50%;padding:0;font-size:11px;font-weight:800;background:#e3e9f1;color:#4a5563;flex:none}.wtdots i{flex:1;height:2px;background:#e3e9f1}
@@ -303,6 +303,11 @@ body.propson #shmini{display:none!important}
 .rmpick{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:6px 10px;background:#f4f8fb;border-bottom:1px solid #e1e8f0;font-size:12px;color:#1b2430}
 .rmpick button{font-weight:700}
 #storeys{z-index:34}
+body.clean-nolabels .lbl,body.clean-nolabels #stamps,body.clean-nolabels .seglab,body.clean-nolabels .termlab,body.clean-nolabels .srclab,body.clean-nolabels .drawlab,body.clean-nolabels .warnchip,body.clean-nolabels .bendlab{display:none!important}
+#cleanbar{position:fixed;left:12px;top:64px;z-index:42;background:#fff;border:1px solid #d5dbe3;border-radius:10px;padding:6px 8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;font:12px/1.2 system-ui,sans-serif;box-shadow:0 6px 18px rgba(20,40,70,.12)}
+#cleanbar label{display:flex;gap:4px;align-items:center;cursor:pointer}
+#cleanbar label.on{font-weight:700}
+.rrstat{display:inline-flex;align-items:center;padding:2px 8px;border-radius:8px;background:#f4f6f8;color:#3b4656;font-size:12px}
 
 #jarvis{min-height:0}
 #jarvis .jhead{flex:none}

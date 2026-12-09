@@ -608,7 +608,7 @@
           : `<label>${f.label} <input data-rr="p" data-id="${r.id}" data-k="${f.k}" type="number" step="${f.step}" value="${val}" style="width:64px"></label>`;
       }).join(" ");
       return `<div class="rrrow"><label class="rrsw"><input type="checkbox" data-rr="on" data-id="${r.id}" ${r.on ? "checked" : ""}> <b>${esc(r.name)}</b></label>
-        <button type="button" class="rrn" data-rr="count" data-name="${esc(r.name)}" title="Select">${n}</button>
+        ${n ? `<button type="button" class="rrn" data-rr="count" data-name="${esc(r.name)}" title="Show">${n}</button>` : `<span class="rrn" title="None">0</span>`}
         <div class="rrwhy">${esc(r.reason)}</div>
         <div class="rrf">${fields} <button type="button" data-rr="reset" data-id="${r.id}">Reset</button></div></div>`;
     }).join("");
