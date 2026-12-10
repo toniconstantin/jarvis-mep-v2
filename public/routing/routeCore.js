@@ -453,7 +453,7 @@ function reconstruct(found) {
 }
 
 function simplify(pts) {
-  if (pts.length < 2) return [];
+  if (!pts || pts.length < 2) return [];
   const segs = [];
   let pens = 0;
   let ax = pts[0].x, ay = pts[0].y;
@@ -461,7 +461,14 @@ function simplify(pts) {
     if (pts[i].pen) pens++;
     const last = i === pts.length - 1;
     const turn = !last && pts[i].h !== pts[i + 1].h;
-    if (turn || last || pts[i].pen) {
+    let kink = false;
+    if (!last) {
+      const dx1 = pts[i].x - ax, dy1 = pts[i].y - ay;
+      const dx2 = pts[i + 1].x - pts[i].x, dy2 = pts[i + 1].y - pts[i].y;
+      const l1 = Math.hypot(dx1, dy1);
+      if (l1 > 0.04 && Math.abs(dx1 * dy2 - dy1 * dx2) / l1 > 0.08) kink = true;
+    }
+    if (turn || last || pts[i].pen || kink) {
       const bx = pts[i].x, by = pts[i].y;
       if (hypot(bx - ax, by - ay) > 0.04) segs.push({ a: [ax, ay], b: [bx, by], pen: pts[i].pen ? 1 : 0 });
       ax = bx; ay = by;
@@ -614,6 +621,201 @@ function farOutside(s, rooms) {
   return true;
 }
 
+// A branch that ends on a trunk line is not connected until the trunk is split
+// at that point. Split every near-hit in one pass and bridge with the
+// perpendicular foot. Do not drag an existing joint onto another segment —
+// that pulls one side of the joint away and the tree falls apart.
+function weldGraph(segments) {
+  const tol = 0.55;
+  let segs = (segments || []).map(s => ({
+    a: [+s.a[0], +s.a[1]],
+    b: [+s.b[0], +s.b[1]],
+    pen: s.pen || 0
+  })).filter(s => hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]) > 0.04);
+  const verts = [];
+  function take(p) {
+    for (const v of verts) if (hypot(v[0] - p[0], v[1] - p[1]) <= 0.16) return v;
+    const v = [p[0], p[1]];
+    verts.push(v);
+    return v;
+  }
+  segs = segs.map(s => ({ a: take(s.a), b: take(s.b), pen: s.pen }))
+    .filter(s => s.a !== s.b && hypot(s.a[0] - s.b[0], s.a[1] - s.b[1]) > 0.04);
+  const cuts = segs.map(() => []);
+  const stubs = [];
+  for (const v of verts) {
+    let best = null;
+    for (let i = 0; i < segs.length; i++) {
+      const s = segs[i];
+      if (s.a === v || s.b === v) continue;
+      const dx = s.b[0] - s.a[0], dy = s.b[1] - s.a[1], l2 = dx * dx + dy * dy;
+      if (l2 < 1e-8) continue;
+      const t = ((v[0] - s.a[0]) * dx + (v[1] - s.a[1]) * dy) / l2;
+      const tc = Math.max(0, Math.min(1, t));
+      const px = s.a[0] + tc * dx, py = s.a[1] + tc * dy;
+      const d = hypot(v[0] - px, v[1] - py);
+      if (d > tol) continue;
+      if (!best || d < best.d) best = { i, t: tc, d, px, py, v };
+    }
+    if (!best) continue;
+    if (best.d <= 0.012) {
+      best.v[0] = best.px;
+      best.v[1] = best.py;
+    }
+    if (best.t > 0.012 && best.t < 0.988) cuts[best.i].push(best);
+    else if (best.d > 0.012) {
+      const s = segs[best.i];
+      const end = best.t < 0.5 ? s.a : s.b;
+      if (hypot(best.v[0] - end[0], best.v[1] - end[1]) > 0.012) stubs.push([best.v, end]);
+    }
+  }
+  const out = [];
+  const seen = new Set();
+  function push(a, b, pen) {
+    if (!a || !b) return;
+    if (hypot(a[0] - b[0], a[1] - b[1]) <= 0.008) return;
+    const k1 = a[0].toFixed(3) + "," + a[1].toFixed(3);
+    const k2 = b[0].toFixed(3) + "," + b[1].toFixed(3);
+    const k = k1 < k2 ? k1 + "|" + k2 : k2 + "|" + k1;
+    if (seen.has(k)) return;
+    seen.add(k);
+    out.push({ a: [+a[0].toFixed(3), +a[1].toFixed(3)], b: [+b[0].toFixed(3), +b[1].toFixed(3)], pen: pen || 0 });
+  }
+  for (let i = 0; i < segs.length; i++) {
+    const s = segs[i];
+    const list = cuts[i].slice().sort((a, b) => a.t - b.t);
+    let pt = 0, pp = s.a;
+    for (const c of list) {
+      const foot = [c.px, c.py];
+      if (c.t - pt >= 0.008) {
+        push(pp, foot, pt === 0 ? s.pen : 0);
+        pt = c.t;
+        pp = foot;
+      }
+      push(c.v, foot, 0);
+    }
+    push(pp, s.b, pt === 0 ? s.pen : 0);
+  }
+  for (const st of stubs) push(st[0], st[1], 0);
+  return out;
+}
+
+function graphParts(segments, source) {
+  const kk = p => (+p[0]).toFixed(2) + "," + (+p[1]).toFixed(2);
+  const parent = new Map();
+  function find(a) { if (parent.get(a) !== a) parent.set(a, find(parent.get(a))); return parent.get(a); }
+  function uni(a, b) { a = find(a); b = find(b); if (a !== b) parent.set(b, a); }
+  let sn = null, bd = Infinity;
+  for (const s of segments) {
+    for (const p of [s.a, s.b]) {
+      const k = kk(p);
+      if (!parent.has(k)) parent.set(k, k);
+      const d = hypot(p[0] - source.x, p[1] - source.y);
+      if (d < bd) { bd = d; sn = k; }
+    }
+    uni(kk(s.a), kk(s.b));
+  }
+  const root = sn ? find(sn) : null;
+  const keep = segments.filter(s => root && find(kk(s.a)) === root);
+  let parts = 0;
+  const seen = new Set();
+  for (const k of parent.keys()) {
+    const r = find(k);
+    if (seen.has(r)) continue;
+    seen.add(r);
+    parts++;
+  }
+  return { keep, parts, root, srcDist: bd };
+}
+
+function componentMap(segments) {
+  const parent = new Map();
+  const pts = new Map();
+  function find(a) { if (parent.get(a) !== a) parent.set(a, find(parent.get(a))); return parent.get(a); }
+  function uni(a, b) { a = find(a); b = find(b); if (a !== b) parent.set(b, a); }
+  const kk = p => (+p[0]).toFixed(2) + "," + (+p[1]).toFixed(2);
+  for (const s of segments) {
+    for (const p of [s.a, s.b]) {
+      const k = kk(p);
+      if (!parent.has(k)) { parent.set(k, k); pts.set(k, p); }
+    }
+    uni(kk(s.a), kk(s.b));
+  }
+  return { find, pts, kk };
+}
+
+function reattachLoose(g, segments, weights, source, blocked) {
+  for (let pass = 0; pass < 4; pass++) {
+    const noded = weldGraph(segments);
+    const parted = graphParts(noded, source);
+    if (parted.parts <= 1) {
+      segments.length = 0;
+      for (const s of noded) segments.push(s);
+      return;
+    }
+    const rootSegs = parted.keep;
+    const tree = new Set();
+    rasterPoint(g, source.x, source.y, tree);
+    for (const s of rootSegs) rasterSeg(g, s.a, s.b, tree);
+    const { find, pts } = componentMap(noded);
+    let sn = null, bd = Infinity;
+    for (const [k, p] of pts) {
+      const d = hypot(p[0] - source.x, p[1] - source.y);
+      if (d < bd) { bd = d; sn = k; }
+    }
+    if (!sn) return;
+    const root = find(sn);
+    const loose = new Map();
+    for (const [k, p] of pts) {
+      if (find(k) === root) continue;
+      if (!loose.has(find(k))) loose.set(find(k), []);
+      loose.get(find(k)).push(p);
+    }
+    const cands = [];
+    for (const arr of loose.values()) {
+      let gap = Infinity, from = null, goal = null;
+      for (const p of arr) {
+        let best = null, d0 = Infinity;
+        for (const s of rootSegs) {
+          const q = projectPoint(p[0], p[1], s.a, s.b);
+          const d = hypot(p[0] - q[0], p[1] - q[1]);
+          if (d < d0) { d0 = d; best = { x: q[0], y: q[1] }; }
+        }
+        if (best && d0 < gap) { gap = d0; from = p; goal = best; }
+      }
+      if (from && gap > 0.04 && gap <= 12) cands.push({ gap, from, goal });
+    }
+    cands.sort((a, b) => a.gap - b.gap);
+    let progressed = false;
+    for (const c of cands) {
+      const cell = g.cellAt(c.from[0], c.from[1]);
+      let start = null;
+      if (cell && !g.blocked[g.idx(cell[0], cell[1])]) start = { ix: cell[0], iy: cell[1], x: c.from[0], y: c.from[1] };
+      else start = nearestFree(g, c.from[0], c.from[1], 1);
+      if (!start || tree.has(start.iy * g.W + start.ix)) continue;
+      const found = astar(g, start.x, start.y, start.ix, start.iy, (ix, iy) => tree.has(iy * g.W + ix), c.goal, -1, weights);
+      if (!found) continue;
+      const path = reconstruct(found);
+      if (path.length < 2) continue;
+      const sim = simplify(path);
+      const add = sim.segs || [];
+      if (!add.length) continue;
+      if (blocked && add.some(s => segHitsBlocked(s.a, s.b, blocked))) continue;
+      for (const s of add) segments.push(s);
+      progressed = true;
+      break;
+    }
+    if (!progressed) {
+      segments.length = 0;
+      for (const s of noded) segments.push(s);
+      return;
+    }
+  }
+  const done = weldGraph(segments);
+  segments.length = 0;
+  for (const s of done) segments.push(s);
+}
+
 function asPt(p) {
   if (!p) return null;
   const x = p.x != null ? +p.x : +p[0];
@@ -653,8 +855,7 @@ function linkPair(g, a, b, tree, segments, treeSegs, srcFree, weights) {
   const B = nearestFree(g, b[0], b[1], 2.4);
   if (!A || !B) return false;
   if (A.ix === B.ix && A.iy === B.iy) { rasterPoint(g, A.x, A.y, tree); return true; }
-  if (tree.has(A.iy * g.W + A.ix) && tree.has(B.iy * g.W + B.ix)) return true;
-  const isGoal = (ix, iy) => (ix === B.ix && iy === B.iy) || (tree.has(iy * g.W + ix) && hypot(g.cellCenter(ix, iy)[0] - B.x, g.cellCenter(ix, iy)[1] - B.y) < 0.9);
+  const isGoal = (ix, iy) => (ix === B.ix && iy === B.iy) || (tree.has(iy * g.W + ix) && hypot(g.cellCenter(ix, iy)[0] - B.x, g.cellCenter(ix, iy)[1] - B.y) < 0.45);
   const found = astar(g, A.x, A.y, A.ix, A.iy, isGoal, { x: B.x, y: B.y }, -1, weights);
   if (!found) return linkToTree(g, b[0], b[1], tree, segments, treeSegs, srcFree, weights);
   adoptPath(g, found, tree, segments, treeSegs, srcFree);
@@ -1028,19 +1229,39 @@ export function routeTree(input, weightOverride) {
     const nearTerm = terminals.some(tt => tt !== terminals[terminals.length - 1] && hypot(tt.x - jp.x, tt.y - jp.y) < 0.3);
     if (!nearSrc && !nearTerm) tees.push([+jp.x.toFixed(3), +jp.y.toFixed(3)]);
   }
-  // drop segments that cross blocked areas
+  // drop segments that cross blocked areas, then node T-junctions so the
+  // trunk and every branch are one tree. Loose pieces are not returned.
   let clean = segments.filter(s => !segHitsBlocked(s.a, s.b, input.blocked));
   if (input.trunk && input.trunk.length >= 2) clean = clean.filter(s => !farOutside(s, input.rooms || []));
-  const metrics = metricsOf(clean, terminals, source, g, input.preferred);
+  if (graphParts(clean, source).parts > 1) reattachLoose(g, clean, weights, source, input.blocked);
+  clean = weldGraph(clean);
+  const parted = graphParts(clean, source);
+  clean = parted.keep;
+  const kk = p => (+p[0]).toFixed(2) + "," + (+p[1]).toFixed(2);
+  const onTree = new Set();
+  for (const s of clean) { onTree.add(kk(s.a)); onTree.add(kk(s.b)); }
+  const keptTerms = [];
+  for (const t of terminals) {
+    let near = false;
+    for (const k of onTree) {
+      const xy = k.split(",");
+      if (hypot(+xy[0] - t.x, +xy[1] - t.y) < 0.55) { near = true; break; }
+    }
+    if (near) keptTerms.push(t);
+    else if (t.roomId && !unreachable.includes(t.roomId)) unreachable.push(t.roomId);
+  }
+  const linked = keptTerms.length > 0 && parted.srcDist < 1.5 && keptTerms.length >= Math.ceil(Math.max(terminals.length, 1) * 0.6);
+  const metrics = metricsOf(clean, keptTerms, source, g, input.preferred);
   return {
     segments: clean.map(s => ({ a: [+s.a[0].toFixed(3), +s.a[1].toFixed(3)], b: [+s.b[0].toFixed(3), +s.b[1].toFixed(3)] })),
     tees,
-    terminals,
+    terminals: keptTerms,
     unreachable,
     metrics: { lengthM: metrics.lengthM, bends: metrics.bends, penetrations: metrics.penetrations, access: metrics.access, preferred: metrics.preferred, criticalM: metrics.criticalM },
     _penPts: metrics.penPts,
     _dominants: g.dominants,
-    trunkSegs
+    trunkSegs,
+    linked: !!linked
   };
 }
 
@@ -1054,6 +1275,7 @@ function orthoAttach(pts, join) {
   const dist = hypot(dx, dy);
   if (dist <= 0.05) return;
   const along = dx * d0 + dy * d1;
+  if (along < -0.08) return;
   const lx = dx - d0 * along, ly = dy - d1 * along;
   const lat = hypot(lx, ly);
   if (lat < 0.12) {
@@ -1124,7 +1346,10 @@ export function routeVariants(input) {
   const soft = [];
   function take(sk, result, clearance) {
     if (!result || !(result.segments || []).length || !(result.terminals || []).length) return;
+    if (result.linked === false) return;
     if (!(result.trunkSegs > 0) && sk.id !== "direct") return;
+    const want = (input.targets || []).length;
+    if (want >= 4 && result.terminals.length < Math.ceil(want * 0.55)) return;
     if (!rules || rules.ortho !== false) {
       if (!mostlyOrtho(result, rules ? rules.orthoTol : null)) return;
     }
@@ -1163,16 +1388,27 @@ export function routeVariants(input) {
   }
   merged.sort((a, b) => a.raw - b.raw || (b.result.terminals.length - a.result.terminals.length));
   const diverse = [];
+  function different(a, b) {
+    const as = a.source, bs = b.source;
+    if (as && (!bs || hypot(as.x - (input.source && input.source.x), as.y - (input.source && input.source.y)) > 2)) return true;
+    if (bs && (!as || hypot(bs.x - (input.source && input.source.x), bs.y - (input.source && input.source.y)) > 2)) return true;
+    return overlapFrac(a.occ, b.occ) < 0.75;
+  }
   for (const v of merged) {
-    if (diverse.some(d => overlapFrac(d.occ, v.occ) >= 0.75)) continue;
+    if (diverse.some(d => !different(d, v))) continue;
     diverse.push(v);
     if (diverse.length >= 3) break;
+  }
+  const centralVar = merged.find(v => v.id === "central");
+  if (centralVar && !diverse.some(v => v.id === "central")) {
+    if (diverse.length >= 3) diverse.pop();
+    diverse.push(centralVar);
   }
   const picked = diverse.length ? diverse : merged.slice(0, 3);
   const lo = picked.length ? Math.min(...picked.map(v => v.raw)) : 0;
   const hi = picked.length ? Math.max(...picked.map(v => v.raw)) : 0;
   for (const v of picked) {
-    v.score = hi === lo ? 100 : Math.round(100 * (hi - v.raw) / (hi - lo));
+    v.score = hi === lo ? 100 : Math.max(1, Math.round(100 * (hi - v.raw) / (hi - lo)));
     v.label = v.labels.join(" · ");
     delete v.occ;
   }
