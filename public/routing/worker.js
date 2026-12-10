@@ -1,4 +1,4 @@
-import { routeVariants } from "./routeCore.js";
+import { routeVariants } from "./routeCore.js?v=2";
 
 self.onmessage = (ev) => {
   try {
@@ -13,8 +13,10 @@ self.onmessage = (ev) => {
         tees: v.result.tees,
         terminals: v.result.terminals,
         unreachable: v.result.unreachable,
-        metrics: v.result.metrics
-      }
+        metrics: v.result.metrics,
+        trunkSegs: v.result.trunkSegs || 0
+      },
+      source: v.source || null
     }));
     self.postMessage({ ok: true, variants });
   } catch (e) {

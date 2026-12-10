@@ -1086,6 +1086,11 @@
       migrate._done = true;
       return;
     }
+    if (segCount() >= 25) {
+      c.realRoutes = 1;
+      migrate._done = true;
+      return;
+    }
     const trunks = (c.trunks || []).filter((t) => t && t.pts && t.pts.length > 1 && t.status !== "ignored");
     const hasConn = c.rconn && Object.keys(c.rconn).length;
     if (!trunks.length && !hasConn) {

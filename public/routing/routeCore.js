@@ -598,6 +598,370 @@ function rawScore(m, w) {
   return w.wLength * m.lengthM + w.wBend * m.bends + w.wPen * m.penetrations + w.wCritical * m.criticalM - w.wAccess * m.access * 10 - w.wPreferred * m.preferred * 10;
 }
 
+function farOutside(s, rooms) {
+  const len = hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]);
+  if (len < 1.2 || !rooms || !rooms.length) return false;
+  const mx = (s.a[0] + s.b[0]) / 2, my = (s.a[1] + s.b[1]) / 2;
+  for (const r of rooms) {
+    const poly = r.polygon;
+    if (!poly || poly.length < 3) continue;
+    if (pointInPoly(mx, my, poly)) return false;
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i], b = poly[(i + 1) % poly.length];
+      if (distPointSeg(mx, my, a[0], a[1], b[0], b[1]) < 1.2) return false;
+    }
+  }
+  return true;
+}
+
+function asPt(p) {
+  if (!p) return null;
+  const x = p.x != null ? +p.x : +p[0];
+  const y = p.y != null ? +p.y : +p[1];
+  if (!isFinite(x) || !isFinite(y)) return null;
+  return [x, y];
+}
+
+function adoptPath(g, found, tree, segments, treeSegs, srcFree) {
+  const pts = reconstruct(found);
+  if (pts.length < 2) return;
+  const end = pts[pts.length - 1];
+  const join = nearestTreePoint(end.x, end.y, treeSegs, srcFree);
+  orthoAttach(pts, join.point);
+  const sim = simplify(pts);
+  for (const s of sim.segs || []) {
+    segments.push(s);
+    treeSegs.push(s);
+    rasterSeg(g, s.a, s.b, tree);
+  }
+}
+
+function linkToTree(g, x, y, tree, segments, treeSegs, srcFree, weights) {
+  const A = nearestFree(g, x, y, 2.4);
+  if (!A) return false;
+  if (tree.has(A.iy * g.W + A.ix)) { rasterPoint(g, A.x, A.y, tree); return true; }
+  const hint = nearestTreePoint(A.x, A.y, treeSegs, srcFree);
+  const isGoal = (ix, iy) => tree.has(iy * g.W + ix);
+  const found = astar(g, A.x, A.y, A.ix, A.iy, isGoal, hint.point, -1, weights);
+  if (!found) return false;
+  adoptPath(g, found, tree, segments, treeSegs, srcFree);
+  return true;
+}
+
+function linkPair(g, a, b, tree, segments, treeSegs, srcFree, weights) {
+  const A = nearestFree(g, a[0], a[1], 2.4);
+  const B = nearestFree(g, b[0], b[1], 2.4);
+  if (!A || !B) return false;
+  if (A.ix === B.ix && A.iy === B.iy) { rasterPoint(g, A.x, A.y, tree); return true; }
+  if (tree.has(A.iy * g.W + A.ix) && tree.has(B.iy * g.W + B.ix)) return true;
+  const isGoal = (ix, iy) => (ix === B.ix && iy === B.iy) || (tree.has(iy * g.W + ix) && hypot(g.cellCenter(ix, iy)[0] - B.x, g.cellCenter(ix, iy)[1] - B.y) < 0.9);
+  const found = astar(g, A.x, A.y, A.ix, A.iy, isGoal, { x: B.x, y: B.y }, -1, weights);
+  if (!found) return linkToTree(g, b[0], b[1], tree, segments, treeSegs, srcFree, weights);
+  adoptPath(g, found, tree, segments, treeSegs, srcFree);
+  rasterPoint(g, B.x, B.y, tree);
+  return true;
+}
+
+function seedTrunk(g, input, tree, segments, treeSegs, srcFree, weights) {
+  const pts = [];
+  for (const p of input.trunk) {
+    const q = asPt(p);
+    if (!q) continue;
+    if (pts.length && hypot(pts[pts.length - 1][0] - q[0], pts[pts.length - 1][1] - q[1]) < 0.35) continue;
+    pts.push(q);
+  }
+  if (pts.length < 2) return;
+  const w = input.trunkMode === "along"
+    ? { ...weights, roomPerM: weights.corridorPerM, otherPerM: weights.corridorPerM * 1.6, targetPerM: weights.corridorPerM }
+    : weights;
+  let bestI = 0, bd = Infinity;
+  for (let i = 0; i < pts.length; i++) {
+    const d = hypot(pts[i][0] - srcFree.x, pts[i][1] - srcFree.y);
+    if (d < bd) { bd = d; bestI = i; }
+  }
+  linkToTree(g, pts[bestI][0], pts[bestI][1], tree, segments, treeSegs, srcFree, w);
+  for (let i = bestI; i < pts.length - 1; i++) linkPair(g, pts[i], pts[i + 1], tree, segments, treeSegs, srcFree, w);
+  for (let i = bestI; i > 0; i--) linkPair(g, pts[i], pts[i - 1], tree, segments, treeSegs, srcFree, w);
+}
+
+const SKIP_ROOM = /flur|\bgang\b|korridor|corridor|hallway|lobby|diele|foyer|halle|treppe|stair|lift|aufzug|schacht|shaft|\bkern\b|\bcore\b/i;
+
+function cellInRoom(g, ri, x, y) {
+  const poly = g.rooms[ri].polygon;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const p of poly) { if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1]; }
+  const ix0 = Math.max(0, Math.floor((x0 - g.minX) / CELL)), iy0 = Math.max(0, Math.floor((y0 - g.minY) / CELL));
+  const ix1 = Math.min(g.W - 1, Math.floor((x1 - g.minX) / CELL)), iy1 = Math.min(g.H - 1, Math.floor((y1 - g.minY) / CELL));
+  let best = null, bd = Infinity, soft = null, sd = Infinity;
+  const step = (ix1 - ix0) * (iy1 - iy0) > 4000 ? 2 : 1;
+  for (let iy = iy0; iy <= iy1; iy += step) for (let ix = ix0; ix <= ix1; ix += step) {
+    const id = g.idx(ix, iy);
+    if (g.roomOf[id] !== ri || g.blocked[id]) continue;
+    const p = g.cellCenter(ix, iy);
+    const d = hypot(p[0] - x, p[1] - y);
+    if (!g.clear[id] && d < bd) { bd = d; best = { ix, iy, x: p[0], y: p[1] }; }
+    if (d < sd) { sd = d; soft = { ix, iy, x: p[0], y: p[1] }; }
+  }
+  return best || soft;
+}
+
+function collectTargets(g, input, source, targets, unreachable) {
+  const terms = input.terminals || [];
+  const anchors = [];
+  for (let ri = 0; ri < g.rooms.length; ri++) {
+    if (!g.roomCorr[ri]) continue;
+    const poly = g.rooms[ri].polygon;
+    let cx = 0, cy = 0;
+    for (const p of poly) { cx += p[0]; cy += p[1]; }
+    anchors.push([cx / poly.length, cy / poly.length]);
+  }
+  const seen = new Set();
+  const failed = new Set();
+  for (const id of input.targets || []) {
+    const ri = g.rooms.findIndex(r => r.id === id || String(r.id) === String(id) || String(r.no) === String(id));
+    if (ri < 0) continue;
+    const room = g.rooms[ri];
+    if (isCorr(room) || SKIP_ROOM.test(`${room.use || ""} ${room.name || ""} ${room.category || ""}`)) continue;
+    const hits = terms.filter(t => String(t.roomId) === String(room.id) || String(t.roomId) === String(room.no) || String(t.no) === String(room.no) || String(t.no) === String(room.id));
+    const pushFail = () => { if (!failed.has(room.id)) { failed.add(room.id); unreachable.push(room.id); } };
+    if (hits.length) {
+      for (const t of hits) {
+        const key = (+t.x).toFixed(2) + "," + (+t.y).toFixed(2);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const cell = cellInRoom(g, ri, +t.x, +t.y) || nearestFree(g, +t.x, +t.y, 1.8);
+        if (!cell) { pushFail(); continue; }
+        targets.push({ room, ri, ...cell, far: hypot(cell.x - source.x, cell.y - source.y) });
+      }
+    } else {
+      let aim = null, ad = Infinity;
+      const poly = room.polygon;
+      let cx = 0, cy = 0;
+      for (const p of poly) { cx += p[0]; cy += p[1]; }
+      cx /= poly.length; cy /= poly.length;
+      const refs = anchors.length ? anchors : [[source.x, source.y]];
+      for (const a of refs) {
+        const d = hypot(cx - a[0], cy - a[1]);
+        if (d < ad) { ad = d; aim = a; }
+      }
+      // point inside the room, toward the corridor (or the source)
+      const tx = cx + (aim[0] - cx) * 0.65, ty = cy + (aim[1] - cy) * 0.65;
+      const cell = cellInRoom(g, ri, tx, ty) || cellInRoom(g, ri, cx, cy);
+      if (!cell) { pushFail(); continue; }
+      targets.push({ room, ri, ...cell, far: hypot(cell.x - source.x, cell.y - source.y) });
+    }
+  }
+}
+
+function boxOf(poly) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const p of poly) {
+    if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0];
+    if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1];
+  }
+  return { x0, y0, x1, y1, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, w: x1 - x0, h: y1 - y0 };
+}
+
+function buildingBox(rooms) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const r of rooms || []) for (const p of r.polygon || []) {
+    if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0];
+    if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1];
+  }
+  if (!isFinite(x0)) return null;
+  return { x0, y0, x1, y1, w: x1 - x0, h: y1 - y0 };
+}
+
+function sampleLine(x0, y0, x1, y1, step) {
+  const len = hypot(x1 - x0, y1 - y0);
+  const n = Math.max(1, Math.round(len / step));
+  const out = [];
+  for (let i = 0; i <= n; i++) out.push([x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n]);
+  return out;
+}
+
+function insideAny(rooms, x, y) {
+  for (const r of rooms || []) if (r.polygon && pointInPoly(x, y, r.polygon)) return true;
+  return false;
+}
+
+function pullInside(rooms, x, y, cx, cy) {
+  if (insideAny(rooms, x, y)) return [x, y];
+  for (let i = 1; i <= 10; i++) {
+    const t = i / 10;
+    const px = x + (cx - x) * t, py = y + (cy - y) * t;
+    if (insideAny(rooms, px, py)) return [px, py];
+  }
+  return null;
+}
+
+function corridorPolyline(input) {
+  const src = input.source || { x: 0, y: 0 };
+  const lines = [];
+  for (const r of input.rooms || []) {
+    if (!isCorr(r) || !r.polygon || r.polygon.length < 3) continue;
+    const b = boxOf(r.polygon);
+    if (Math.max(b.w, b.h) < 1.5) continue;
+    if (b.w >= b.h) lines.push([[b.x0 + Math.min(0.45, b.w * 0.08), b.cy], [b.x1 - Math.min(0.45, b.w * 0.08), b.cy]]);
+    else lines.push([[b.cx, b.y0 + Math.min(0.45, b.h * 0.08)], [b.cx, b.y1 - Math.min(0.45, b.h * 0.08)]]);
+  }
+  if (!lines.length) return null;
+  const used = new Set();
+  let cx = src.x, cy = src.y;
+  const poly = [];
+  while (used.size < lines.length) {
+    let best = -1, bd = 1e9, flip = false;
+    for (let i = 0; i < lines.length; i++) {
+      if (used.has(i)) continue;
+      const a = lines[i][0], b = lines[i][1];
+      const da = hypot(a[0] - cx, a[1] - cy), db = hypot(b[0] - cx, b[1] - cy);
+      if (Math.min(da, db) < bd) { bd = Math.min(da, db); best = i; flip = db < da; }
+    }
+    if (best < 0) break;
+    used.add(best);
+    const a = flip ? lines[best][1] : lines[best][0];
+    const b = flip ? lines[best][0] : lines[best][1];
+    for (const p of sampleLine(a[0], a[1], b[0], b[1], 4)) {
+      if (!poly.length || hypot(poly[poly.length - 1][0] - p[0], poly[poly.length - 1][1] - p[1]) > 0.3) poly.push(p);
+    }
+    cx = b[0]; cy = b[1];
+  }
+  return poly.length >= 2 ? poly : null;
+}
+
+function facadePolyline(input, which) {
+  const rooms = input.rooms || [];
+  const b = buildingBox(rooms);
+  if (!b || b.w < 3 || b.h < 2) return null;
+  const src = input.source || { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 };
+  const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
+  const horiz = b.w >= b.h;
+  const inset = 0.75;
+  const edges = horiz
+    ? [
+      { d: Math.abs(src.y - b.y0), pts: sampleLine(b.x0 + 0.6, b.y0 + inset, b.x1 - 0.6, b.y0 + inset, 3.2) },
+      { d: Math.abs(src.y - b.y1), pts: sampleLine(b.x0 + 0.6, b.y1 - inset, b.x1 - 0.6, b.y1 - inset, 3.2) }
+    ]
+    : [
+      { d: Math.abs(src.x - b.x0), pts: sampleLine(b.x0 + inset, b.y0 + 0.6, b.x0 + inset, b.y1 - 0.6, 3.2) },
+      { d: Math.abs(src.x - b.x1), pts: sampleLine(b.x1 - inset, b.y0 + 0.6, b.x1 - inset, b.y1 - 0.6, 3.2) }
+    ];
+  edges.sort((a, c) => a.d - c.d);
+  const e = edges[which === "far" ? 1 : 0];
+  if (!e) return null;
+  const out = [];
+  for (const p of e.pts) {
+    const q = pullInside(rooms, p[0], p[1], cx, cy);
+    if (!q) continue;
+    if (!out.length || hypot(out[out.length - 1][0] - q[0], out[out.length - 1][1] - q[1]) > 0.45) out.push(q);
+  }
+  return out.length >= 2 ? out : null;
+}
+
+function roomsPolyline(input) {
+  const ids = new Set((input.targets || []).map(String));
+  const pool = (input.rooms || []).filter(r => r.polygon && r.polygon.length >= 3 && !isCorr(r) && !SKIP_ROOM.test(`${r.use || ""} ${r.name || ""} ${r.category || ""}`));
+  const picked = pool.filter(r => ids.has(String(r.id)) || ids.has(String(r.no)));
+  const list = (picked.length ? picked : pool).map(r => ({ b: boxOf(r.polygon) }));
+  const b = buildingBox(picked.length ? picked : pool);
+  if (!b || list.length < 2) return null;
+  const horiz = b.w >= b.h;
+  const mid = horiz ? (b.y0 + b.y1) / 2 : (b.x0 + b.x1) / 2;
+  const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
+  function band(pred) {
+    const sub = list.filter(pred);
+    if (!sub.length) return [];
+    if (horiz) {
+      const ys = sub.map(s => s.b.cy).sort((a, c) => a - c);
+      const y = ys[ys.length >> 1];
+      const x0 = Math.min(...sub.map(s => s.b.x0)) + 0.4;
+      const x1 = Math.max(...sub.map(s => s.b.x1)) - 0.4;
+      if (x1 - x0 < 2) return [];
+      const out = [];
+      for (const p of sampleLine(x0, y, x1, y, 3.2)) {
+        const q = pullInside(input.rooms, p[0], p[1], cx, cy) || p;
+        if (!out.length || hypot(out[out.length - 1][0] - q[0], out[out.length - 1][1] - q[1]) > 0.4) out.push(q);
+      }
+      return out;
+    }
+    const xs = sub.map(s => s.b.cx).sort((a, c) => a - c);
+    const x = xs[xs.length >> 1];
+    const y0 = Math.min(...sub.map(s => s.b.y0)) + 0.4;
+    const y1 = Math.max(...sub.map(s => s.b.y1)) - 0.4;
+    if (y1 - y0 < 2) return [];
+    return sampleLine(x, y0, x, y1, 3.2);
+  }
+  const south = band(s => (horiz ? s.b.cy : s.b.cx) <= mid);
+  const north = band(s => (horiz ? s.b.cy : s.b.cx) > mid);
+  const src = input.source || { x: cx, y: cy };
+  if (south.length && north.length) {
+    return horiz
+      ? [...south, [src.x, south[0][1]], [src.x, north[0][1]], ...north]
+      : [...south, [south[0][0], src.y], [north[0][0], src.y], ...north];
+  }
+  const one = south.length >= 2 ? south : north;
+  return one.length >= 2 ? one : null;
+}
+
+function centralSource(input) {
+  const poly = input.freeShaft;
+  if (!poly || poly.length < 3) return null;
+  const ids = new Set((input.targets || []).map(String));
+  let cx = 0, cy = 0, n = 0;
+  for (const r of input.rooms || []) {
+    if (isCorr(r)) continue;
+    if (!ids.has(String(r.id)) && !ids.has(String(r.no))) continue;
+    const b = boxOf(r.polygon);
+    cx += b.cx; cy += b.cy; n++;
+  }
+  if (!n) return null;
+  cx /= n; cy /= n;
+  const src = input.source || { x: cx, y: cy };
+  if (hypot(src.x - cx, src.y - cy) < 6) return null;
+  const b = boxOf(poly);
+  let best = null, bd = Infinity;
+  for (let y = b.y0; y <= b.y1; y += 0.45) for (let x = b.x0; x <= b.x1; x += 0.45) {
+    if (!pointInPoly(x, y, poly)) continue;
+    const d = hypot(x - cx, y - cy);
+    if (d < bd) { bd = d; best = { x, y }; }
+  }
+  if (!best) return null;
+  if (hypot(src.x - cx, src.y - cy) - hypot(best.x - cx, best.y - cy) < 3) return null;
+  return best;
+}
+
+function occCells(result) {
+  const set = new Set();
+  for (const s of result.segments || []) {
+    const len = hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]);
+    const n = Math.max(1, Math.ceil(len / 1.6));
+    for (let i = 0; i <= n; i++) {
+      const x = s.a[0] + (s.b[0] - s.a[0]) * i / n;
+      const y = s.a[1] + (s.b[1] - s.a[1]) * i / n;
+      set.add(Math.round(x) + "," + Math.round(y));
+    }
+  }
+  return set;
+}
+
+function overlapFrac(a, b) {
+  if (!a || !b || !a.size || !b.size) return 0;
+  const small = a.size < b.size ? a : b;
+  const big = small === a ? b : a;
+  let n = 0;
+  for (const k of small) if (big.has(k)) n++;
+  return n / small.size;
+}
+
+function mostlyOrtho(result, tolDeg) {
+  if (orthogonalEnough(result, tolDeg)) return true;
+  for (const s of result.segments) {
+    const dx = s.b[0] - s.a[0], dy = s.b[1] - s.a[1];
+    if (Math.abs(dx) > 0.25 && Math.abs(dy) > 0.25 && hypot(dx, dy) > 1.4) return false;
+  }
+  return true;
+}
+
 export function routeTree(input, weightOverride) {
   const weights = { ...DEFAULT_WEIGHTS, ...(input.weights || {}), ...(weightOverride || {}) };
   const g = buildGrid(input, weights);
@@ -612,8 +976,13 @@ export function routeTree(input, weightOverride) {
   const tees = [];
   const terminals = [];
   const unreachable = [];
+  const treeSegs = [];
+  if (input.trunk && input.trunk.length >= 2) seedTrunk(g, input, tree, segments, treeSegs, srcFree, weights);
+  const trunkSegs = segments.length;
   const targets = [];
-  for (const id of input.targets || []) {
+  const branched = (input.trunk && input.trunk.length >= 2) || (input.terminals && input.terminals.length);
+  if (branched) collectTargets(g, input, source, targets, unreachable);
+  else for (const id of input.targets || []) {
     const ri = g.rooms.findIndex(r => r.id === id || r.no === id || String(r.id) === String(id));
     if (ri < 0) { unreachable.push(id); continue; }
     const poly = g.rooms[ri].polygon;
@@ -636,7 +1005,6 @@ export function routeTree(input, weightOverride) {
     targets.push({ room: g.rooms[ri], ri, ...best, far: bd });
   }
   targets.sort((a, b) => b.far - a.far);
-  const treeSegs = [];
   for (const t of targets) {
     const hint = nearestTreePoint(t.x, t.y, treeSegs, srcFree);
     const isGoal = (ix, iy) => tree.has(iy * g.W + ix);
@@ -661,7 +1029,8 @@ export function routeTree(input, weightOverride) {
     if (!nearSrc && !nearTerm) tees.push([+jp.x.toFixed(3), +jp.y.toFixed(3)]);
   }
   // drop segments that cross blocked areas
-  const clean = segments.filter(s => !segHitsBlocked(s.a, s.b, input.blocked));
+  let clean = segments.filter(s => !segHitsBlocked(s.a, s.b, input.blocked));
+  if (input.trunk && input.trunk.length >= 2) clean = clean.filter(s => !farOutside(s, input.rooms || []));
   const metrics = metricsOf(clean, terminals, source, g, input.preferred);
   return {
     segments: clean.map(s => ({ a: [+s.a[0].toFixed(3), +s.a[1].toFixed(3)], b: [+s.b[0].toFixed(3), +s.b[1].toFixed(3)] })),
@@ -670,7 +1039,8 @@ export function routeTree(input, weightOverride) {
     unreachable,
     metrics: { lengthM: metrics.lengthM, bends: metrics.bends, penetrations: metrics.penetrations, access: metrics.access, preferred: metrics.preferred, criticalM: metrics.criticalM },
     _penPts: metrics.penPts,
-    _dominants: g.dominants
+    _dominants: g.dominants,
+    trunkSegs
   };
 }
 
@@ -735,39 +1105,79 @@ function orthogonalEnough(result, tolDeg) {
 export function routeVariants(input) {
   const base = { ...DEFAULT_WEIGHTS, ...(input.weights || {}) };
   const rules = input.rules || null;
-  const presets = [
-    { id: "short", label: "Shortest", weights: { roomPerM: base.shortestRoomPerM, otherPerM: base.shortestRoomPerM } },
-    { id: "trunk", label: "Corridor trunk", weights: {} },
-    { id: "pen", label: "Fewest penetrations", weights: { penetration: base.penetration * base.fewPenFactor } }
-  ];
+  const skeletons = [];
+  const corr = corridorPolyline(input);
+  if (corr) skeletons.push({ id: "corridor", label: "Corridor trunk", pts: corr, mode: "corridor" });
+  const near = facadePolyline(input, "near");
+  if (near) skeletons.push({ id: "facade", label: "Facade trunk", pts: near, mode: "along" });
+  const far = facadePolyline(input, "far");
+  if (far) skeletons.push({ id: "facade-far", label: "Far facade", pts: far, mode: "along" });
+  const through = roomsPolyline(input);
+  if (through) skeletons.push({ id: "rooms", label: "Through rooms", pts: through, mode: "along" });
+  const drawn = [];
+  if (input.drawn && input.drawn.length >= 2) drawn.push(input.drawn);
+  for (const d of input.drawnList || []) if (d && d.length >= 2) drawn.push(d);
+  drawn.slice(0, 2).forEach((pts, i) => skeletons.push({ id: "drawn" + (i || ""), label: "Drawn main", pts, mode: "along" }));
+  const central = centralSource(input);
+  if (central && corr) skeletons.push({ id: "central", label: "Central riser", pts: corridorPolyline({ ...input, source: central }) || corr, mode: "corridor", source: central });
   const made = [];
-  for (const p of presets) {
-    const result = routeTree(input, p.weights);
+  const soft = [];
+  function take(sk, result, clearance) {
+    if (!result || !(result.segments || []).length || !(result.terminals || []).length) return;
+    if (!(result.trunkSegs > 0) && sk.id !== "direct") return;
     if (!rules || rules.ortho !== false) {
-      if (!orthogonalEnough(result, rules ? rules.orthoTol : null)) continue;
+      if (!mostlyOrtho(result, rules ? rules.orthoTol : null)) return;
     }
-    if ((!rules || rules.keepOn !== false) && (input.blocked || []).length && result.segments.some(s => segHitsBlocked(s.a, s.b, input.blocked))) continue;
-    if (rules && rules.clearOn !== false && !clearanceOk(result, input, rules.clearM != null ? rules.clearM : 0.1)) continue;
+    if ((!rules || rules.keepOn !== false) && (input.blocked || []).length && result.segments.some(s => segHitsBlocked(s.a, s.b, input.blocked))) return;
     const badges = [];
     if (rules && rules.bendOn !== false && isFinite(+rules.bendMax) && result.metrics.bends > +rules.bendMax) badges.push(rules.bendName || "Bends per branch");
     const raw = rawScore(result.metrics, base);
-    made.push({ id: p.id, label: p.label, weights: { ...base, ...p.weights }, result, metrics: result.metrics, raw, badges });
+    const row = { id: sk.id, label: sk.label, source: sk.source || null, weights: base, result, metrics: result.metrics, raw, badges };
+    if (clearance === "fail") soft.push(row);
+    else made.push(row);
+  }
+  for (const sk of skeletons) {
+    const src = sk.source || input.source;
+    let result = null;
+    try { result = routeTree({ ...input, source: src, trunk: sk.pts, trunkMode: sk.mode }, {}); }
+    catch (e) { result = null; }
+    let clearance = "ok";
+    if (result && (rules ? rules.clearOn !== false : true) && !clearanceOk(result, input, rules && rules.clearM != null ? rules.clearM : 0.1)) clearance = "fail";
+    take(sk, result, clearance);
+  }
+  if (made.length < 2) for (const row of soft) made.push(row);
+  if (!made.length) {
+    let result = null;
+    try { result = routeTree(input, {}); } catch (e) { result = null; }
+    if (result && result.segments && result.segments.length) {
+      result.trunkSegs = result.trunkSegs || 1;
+      take({ id: "direct", label: "Direct" }, result, "ok");
+    }
   }
   const merged = [];
   for (const v of made) {
     const sig = sigOf(v.result);
     const hit = merged.find(m => m.sig === sig);
     if (hit) { hit.labels.push(v.label); if (v.raw < hit.raw) Object.assign(hit, v, { labels: hit.labels }); }
-    else merged.push({ ...v, sig, labels: [v.label] });
+    else merged.push({ ...v, sig, labels: [v.label], occ: occCells(v.result) });
   }
-  merged.sort((a, b) => a.raw - b.raw);
-  const lo = merged.length ? merged[0].raw : 0;
-  const hi = merged.length ? merged[merged.length - 1].raw : 0;
+  merged.sort((a, b) => a.raw - b.raw || (b.result.terminals.length - a.result.terminals.length));
+  const diverse = [];
   for (const v of merged) {
+    if (diverse.some(d => overlapFrac(d.occ, v.occ) >= 0.75)) continue;
+    diverse.push(v);
+    if (diverse.length >= 3) break;
+  }
+  const picked = diverse.length ? diverse : merged.slice(0, 3);
+  const lo = picked.length ? Math.min(...picked.map(v => v.raw)) : 0;
+  const hi = picked.length ? Math.max(...picked.map(v => v.raw)) : 0;
+  for (const v of picked) {
     v.score = hi === lo ? 100 : Math.round(100 * (hi - v.raw) / (hi - lo));
     v.label = v.labels.join(" · ");
+    delete v.occ;
   }
-  return merged;
+  picked.sort((a, b) => a.raw - b.raw);
+  return picked;
 }
 
 function rect(x0, y0, x1, y1) { return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]; }
