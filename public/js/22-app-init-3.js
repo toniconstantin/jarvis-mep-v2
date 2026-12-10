@@ -91,7 +91,7 @@ Jl=function(){
   box.querySelectorAll("a[data-c]").forEach(function(r){r.onclick=function(ev){ev.preventDefault();var f=Wi[r.dataset.c];var o=f&&f.items&&f.items[r.dataset.j];if(!o)return;openCheck(+r.dataset.c,o)}});
   box.querySelectorAll("[data-open]").forEach(function(b){b.onclick=function(ev){ev.preventDefault();ev.stopPropagation();p05eOpenFinding(Wi[b.dataset.open])}});
   box.querySelectorAll("[data-dis]").forEach(function(b){b.onclick=function(ev){ev.preventDefault();ev.stopPropagation();p05eDismiss(Wi[b.dataset.dis])}});
-  box.querySelectorAll("[data-kc=fix]").forEach(function(b){b.onclick=function(ev){ev.preventDefault();ev.stopPropagation();var f=Wi[+b.dataset.i];var it=f&&f.items&&f.items.filter(function(a){return a&&a.sel&&Q().segs[a.sel]})[0];if(it){try{me("Re-routing "+it.sel+"…")}catch(e){}try{rrFixStart(G,it.sel)}catch(e){}}else{try{me("No automatic fix for this finding.")}catch(e){}}}});
+  box.querySelectorAll("[data-kc=fix]").forEach(function(b){b.onclick=function(ev){ev.preventDefault();ev.stopPropagation();var f=Wi[+b.dataset.i];if(!f){try{me("No finding to fix.")}catch(e){}return}var rule=String(f.rule||"")+" "+String(f.msg||"");var it=f.items&&f.items.filter(function(a){return a&&a.sel&&Q().segs[a.sel]})[0];try{if(/VEL|SIZE|DUCT/.test(rule)&&window.__kcApplyResize&&window.__kcPendingResize&&__kcPendingResize().length){__kcApplyResize();me("Upstream size applied.");return}if(/TERM|CONN|NET|AHU|ROOM|not connected|terminal|unassigned/i.test(rule)){if(typeof rsHookTerms==="function"){rsHookTerms("SUP");rsHookTerms("ETA")}if(typeof P3==="function")P3();try{Be()}catch(e){}me("Connected loose terminals and assigned rooms that still need an AHU.");return}if(it){me("Re-routing "+it.sel+"…");rrFixStart(G,it.sel);return}me("No automatic fix for "+(f.rule||"this finding")+". Open the step and edit it by hand.")}catch(e){try{me("Fix failed.")}catch(e2){}}}});
   box.querySelectorAll("[data-kc=start]").forEach(function(b){b.onclick=function(ev){ev.preventDefault();ev.stopPropagation();var f=Wi[+b.dataset.i];var rule=f&&f.rule||"";try{if(f&&typeof p05eOpenFinding==="function")p05eOpenFinding(f)}catch(e){}if(/FIRE|HYG|DUCT|SIZE|VEL/.test(rule)){try{Vt("duct")}catch(e){}me("Draw the duct. The check runs once a network exists.")}else if(/RISER|SHAFT/.test(rule)){try{Vt("riser")}catch(e){}me("Draw the riser in the shaft.")}else if(/MAIN|AHU/.test(rule)){try{Vt("mtrunk")}catch(e){}me("Main line: click the AHU connector, then the shaft.")}else{try{Vt("duct")}catch(e){}me("Start the missing step.")}}});
   box.querySelectorAll("[data-kc=showsize]").forEach(function(b){b.onclick=function(ev){ev.preventDefault();var j=jobs[0];if(!j)return;window.__kcSel="size-up";if(j.st&&j.st!==G){try{Yt(j.st)}catch(e){}}ve={type:"seg",id:j.id};try{var sg=ce.storeys[j.st].segs[j.id],na=ce.storeys[j.st].nodes[sg.a],nb=ce.storeys[j.st].nodes[sg.b];fr((na.x+nb.x)/2,(na.y+nb.y)/2)}catch(e){}try{if(window.__wheel)window.__wheel.show("props")}catch(e){}try{Be()}catch(e){}}});
   box.querySelectorAll("[data-kc=sizeup]").forEach(function(b){b.onclick=function(ev){ev.preventDefault();ev.stopPropagation();if(window.__kcPreviewResize)window.__kcPreviewResize()}});
@@ -197,11 +197,18 @@ window.__kcVelFor=function(kind){
   if(!(v>0))v=id==="VEL-001"?6:id==="VEL-003"?2.5:4;
   return v;
 };
+window.__kcDutyOf=function(seg,nodes){
+  if(!seg)return "dist";
+  if(seg.flex)return "flex";
+  nodes=nodes||(function(){try{return typeof Q==="function"?Q().nodes:null}catch(e){return null}})();
+  var A=nodes&&nodes[seg.a],B=nodes&&nodes[seg.b];
+  if((A&&A.kind==="terminal")||(B&&B.kind==="terminal"))return "terminal";
+  if((A&&(A.kind==="riser"||A.kind==="source"))||(B&&(B.kind==="riser"||B.kind==="source"))||seg.level==="main"||seg.kind==="ahu-shaft"||seg.duty==="main")return "main";
+  return "dist";
+};
 window.__kcVelLimit=function(seg){
   if(!seg)return window.__kcVelFor("dist");
-  if(seg.flex)return window.__kcVelFor("flex");
-  var d=seg.duty||seg.level||"";
-  if(seg.kind==="ahu-shaft")d="main";
+  var d=window.__kcDutyOf(seg);
   return window.__kcVelFor(d||"dist");
 };
 window.__kcRiserOther=function(node,net){
@@ -220,9 +227,8 @@ window.__kcRiserOther=function(node,net){
 };
 try{sO=(sO||[]).filter(function(r){return r[0]!=="vStorey"&&r[0]!=="vMax"&&r[0]!=="vmax"})}catch(e){}
 Cu=function(t){
-  var k="dist";
-  if(t&&(t.kind==="ahu-shaft"||t.duty==="main"||t.level==="main"))k="main";
-  else if(t&&(t.flex||t.duty==="branch"||t.duty==="terminal"||t.level==="branch"||t.level==="flex"))k=t.flex?"flex":(t.duty||"branch");
+  var k=window.__kcDutyOf?window.__kcDutyOf(t):"dist";
+  if(k==="dist"&&t&&(t.branch||t.level==="branch"))k="terminal";
   return window.__kcVelFor(k);
 };
 gd=(function(orig){return function(q,e){
@@ -231,7 +237,7 @@ gd=(function(orig){return function(q,e){
   return orig(q,Object.assign({},e||{},{vmax:v,_duty:duty}));
 }})(gd);
 kC=(function(orig){return function(q,seg,n){
-  var duty=seg&&seg.flex?"flex":(seg&&seg.duty)||"dist";
+  var duty=window.__kcDutyOf?window.__kcDutyOf(seg):(seg&&seg.flex?"flex":(seg&&seg.duty)||"dist");
   var v=window.__kcVelFor(duty);
   return orig(q,seg,Object.assign({},n||{},{vmax:v,_duty:duty}));
 }})(kC);
@@ -308,11 +314,13 @@ vh=(function(orig){return function(t,e,n){
 }})(vh);
 function offerMateMain(tr){
   if(!tr||tr.kind!=="ahu-shaft"||!tr.shaftId||!tr.ahuId)return;
-  var sys=tr.sys||(typeof Vn!=="undefined"?Vn:"");
+  var sys=tr.sys||"SUP";
   if(sys!=="SUP")return;
   var cons=z();
   var trunks=cons.trunks||(cons.trunks=[]);
-  if(trunks.some(function(t){return t&&t.sys==="ETA"&&t.shaftId===tr.shaftId&&t.ahuId===tr.ahuId&&t.status!=="ignored"}))return;
+  var eta=trunks.filter(function(t){return t&&t.sys==="ETA"&&t.shaftId===tr.shaftId&&t.ahuId===tr.ahuId&&t.status!=="ignored"});
+  if(eta.some(function(t){return t.status!=="suggested"}))return;
+  if(eta.length){try{me("Matching extract main is already on the main-line list. Confirm it to place the ABL line.")}catch(e0){}return}
   var ahu=(cons.ahus||[]).find(function(a){return a.id===tr.ahuId});
   if(ahu&&ahu.type==="SUP")return;
   var sh=(cons.shafts||[]).find(function(s){return s.id===tr.shaftId});

@@ -383,7 +383,16 @@
     else if (s.k === "b") status = c.airQuantities && c.airQuantities.status === "confirmed" ? "Complete enough" : "Missing data";
     else if (s.k === "d") status = (c.ahus && c.ahus.length) ? "open" : "not started";
     else if (s.k === "s4") status = (c.shafts && c.shafts.some((sh) => sh && sh.status !== "ignored")) ? "open" : "not started";
-    else if (s.k === "g") status = (c.trunks && c.trunks.length) ? "open" : "not started";
+    else if (s.k === "g") {
+      let routed = !!(c.trunks && c.trunks.length);
+      if (!routed && typeof ce !== "undefined" && ce && ce.storeys) {
+        for (const st in ce.storeys) {
+          const b = ce.storeys[st];
+          if (b && b.segs && Object.keys(b.segs).length) { routed = true; break; }
+        }
+      }
+      status = routed ? "open" : "not started";
+    }
     else if (s.k === "h") {
       const detail = sc.phases.indexOf("LP5") >= 0 || sc.phases.indexOf("LP3") >= 0;
       status = detail ? (s.warn ? "Missing data" : "open") : "not started";

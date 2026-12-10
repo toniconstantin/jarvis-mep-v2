@@ -58,9 +58,9 @@
     } catch (e) { return String(iso); }
   }
   function fileBase(name, storey) {
-    var n = String(name || "project").replace(/[^\w.\-]+/g, "-").replace(/^-+|-+$/g, "");
+    var n = String(name || "project").replace(/[^\p{L}\p{N}._-]+/gu, "-").replace(/^-+|-+$/g, "");
     if (!n) n = "project";
-    return storey ? n + "-" + storey : n;
+    return n;
   }
   function scopeDefault() {
     return { v: 1, whole: true, storeys: [], zones: [], rooms: [], gewerke: ["ventilation"], phases: ["LP1", "LP2", "LP3", "LP4", "LP5", "LP6"] };

@@ -69,6 +69,7 @@ body.wheel-on #storeys:not([data-userpos]){bottom:48px}
       ["view", "View", "Plan / 3D · O"],
       ["sel", "Sel", "Selection"],
       ["find", "Findings", "Findings"],
+      ["dp", "Δp", "Critical path, AHU to terminal"],
       ["prev", "Preview", "Previews"],
     ];
     el.innerHTML = items.map(([id, cap, tip]) =>
@@ -213,6 +214,9 @@ body.wheel-on #storeys:not([data-userpos]){bottom:48px}
     set("sel", String(sn), sn ? "" : "idle");
     const f = findings();
     set("find", String(f.n), f.bad ? "bad" : f.warn ? "warn" : "idle");
+    var dpTxt = "";
+    try { dpTxt = window.critPathText ? window.critPathText() : ""; } catch (eDp) { dpTxt = ""; }
+    set("dp", dpTxt || "–", dpTxt ? "" : "idle");
     const pn = window.__previewN ? window.__previewN() : (j.preview ? 1 : 0);
     set("prev", String(pn), pn ? "" : "idle");
   }

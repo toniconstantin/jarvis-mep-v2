@@ -168,7 +168,7 @@
     }
     if (!rid) return null;
     const N = nodes(st);
-    for (const id in N) if (N[id].kind === "riser" && N[id].riserId === rid) return N[id];
+    for (const id in N) if (N[id] && N[id].kind === "riser" && N[id].riserId === rid) return N[id];
     return null;
   }
   function mainConnected(shaft, c) {
@@ -429,6 +429,7 @@
     let bestN = null;
     for (const id in N) {
       const n = N[id];
+      if (!n || !isFinite(+n.x) || !isFinite(+n.y)) continue;
       const d = Math.hypot(n.x - x, n.y - y);
       if (d <= maxD && (!bestN || d < bestN.d)) bestN = { id: id, d: d };
     }
@@ -1005,6 +1006,16 @@
       const spec = c.airQuantities && c.airQuantities.rules && +c.airQuantities.rules.officeSpecific;
       qRun = room && spec > 0 ? Math.max(40, Math.round((room.area || 10) * spec)) : qRun;
     }
+    if (duty === "main" && shaft && mainConnected(shaft, c)) return;
+    if (duty === "branch" && room) {
+      const N0 = nodes(st);
+      for (const id in N0) {
+        const n = N0[id];
+        if (!n || n.kind !== "terminal" || (n.sys && sys && n.sys !== sys)) continue;
+        const got = [n.roomId, n.roomNo].some((v) => v != null && (String(v) === String(room.id) || String(v) === String(room.no)));
+        if (got) return;
+      }
+    }
     const path = ruledPts(t.pts, st, duty === "branch");
     let end = lay(st, path, sys, duty, qRun, start);
     if ((duty === "main" || duty === "dist") && shaft && end) {
@@ -1536,6 +1547,7 @@
     return { stores, segs, next };
   }
   function settle() {
+    if (window.__skipSettle) { geoSnap = takeSnap(); settleN = 0; return; }
     if (window.__kcMoving && window.__kcMoving()) return;
     if (settleN > 3) { settleN = 0; return; }
     const diff = editedSinceSnap();
@@ -1553,8 +1565,31 @@
     redraw();
   }
 
+  function armUndoSkip() {
+    if (typeof Ds === "function" && !Ds.__noSettle) {
+      const orig = Ds;
+      const wrapped = function () {
+        window.__skipSettle = 1;
+        try { return orig.apply(this, arguments); }
+        finally { window.__skipSettle = 0; }
+      };
+      wrapped.__noSettle = 1;
+      Ds = wrapped;
+    }
+    if (typeof Vd === "function" && !Vd.__noSettle) {
+      const orig = Vd;
+      const wrapped = function () {
+        window.__skipSettle = 1;
+        try { return orig.apply(this, arguments); }
+        finally { window.__skipSettle = 0; }
+      };
+      wrapped.__noSettle = 1;
+      Vd = wrapped;
+    }
+  }
   function boot() {
     if (!J() || !concept()) { setTimeout(boot, 400); return; }
+    armUndoSkip();
     const prev = window.__afterJarvisRender;
     if (!prev || !prev.__phased) {
       const wrapped = function () {
