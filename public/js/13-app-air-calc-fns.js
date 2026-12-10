@@ -522,7 +522,19 @@ function trunkGraphQ(t){
     if(!r||r.shaftId!==t.shaftId)continue;
     any=true;
     var q=0;
-    if(t.kind==="ahu-shaft"){for(var st in ce.storeys)q+=riserLocalQ(st,id)}
+    if(t.kind==="ahu-shaft"){
+      var home=null;
+      try{
+        var ahu=(typeof z==="function"?z().ahus:[]).find(function(a){return a.id===t.ahuId});
+        if(!ahu&&t.shaftId){
+          var sh=(z().shafts||[]).find(function(s){return s.id===t.shaftId});
+          if(sh&&sh.ahuId)ahu=(z().ahus||[]).find(function(a){return a.id===sh.ahuId});
+        }
+        home=ahu&&ahu.storey;
+      }catch(e){}
+      if(home&&t.storey===home){for(var st in ce.storeys)q+=riserLocalQ(st,id)}
+      else q=riserLocalQ(t.storey,id);
+    }
     else q=riserLocalQ(t.storey,id);
     if(r.sys==="ETA"||r.sys==="EHA")eta+=q;else sup+=q;
   }
@@ -553,8 +565,16 @@ window.segFlowQ=function(seg,graphQ,nodes){
       var src=a&&a.kind==="source"&&a.ahuId?a:(b&&b.kind==="source"&&b.ahuId?b:null);
       var ris=a&&a.kind==="riser"?a:(b&&b.kind==="riser"?b:null);
       if(src&&ris&&ce.risers&&ce.risers[ris.riserId]){
+        var far=Math.hypot((src.x||0)-(ris.x||0),(src.y||0)-(ris.y||0))>1.2;
+        var home2=null,here=null;
+        try{
+          var ahu2=(typeof z==="function"?z().ahus:[]).find(function(a){return a.id===src.ahuId});
+          home2=ahu2&&ahu2.storey;
+        }catch(e2){}
+        for(var stn in ce.storeys){if(ce.storeys[stn]&&ce.storeys[stn].nodes===nodes){here=stn;break}}
         var q2=0;
-        for(var st in ce.storeys)q2+=riserLocalQ(st,ris.riserId);
+        if(far&&home2&&here===home2){for(var st2 in ce.storeys)q2+=riserLocalQ(st2,ris.riserId)}
+        else if(here)q2=riserLocalQ(here,ris.riserId);
         if(q2>extra)extra=Math.round(q2);
       }
     }
@@ -617,12 +637,20 @@ function sizeRiserPiece(riser,Q,settings){
   var pin=!!(riser&&(riser.sizeLock||riser.locked));
   if(pin&&(riser.dMm>0||(riser.shape==="round"&&riser.wMm>0&&!(riser.hMm>0))))return sizeSection(Q,{vmax:settings.vmax,rmax:settings.rmax,k:settings.k,shape:"round",lockD:(riser.dMm||riser.wMm)/1000});
   if(pin&&riser.wMm>0&&riser.hMm>0)return sizeSection(Q,{vmax:settings.vmax,rmax:settings.rmax,k:settings.k,shape:"rect",lockW:riser.wMm/1000,lockH:riser.hMm/1000});
-  if(!pin&&riser&&riser.section&&riser.section.w>0&&Math.abs((+riser.section.Q||0)-(+Q||0))<1)return Object.assign({},riser.section);
   let vmax=settings.vmax>0?+settings.vmax:5;
   try{if(window.__kcVelFor)vmax=Math.min(+__kcVelFor("main")||vmax,settings.vmax>0?+settings.vmax:5)}catch(e){}
   var sized=sizeSection(Q,{vmax:vmax,rmax:settings.rmax,k:settings.k,maxW:settings.maxW,step:settings.step,shape:riser&&riser.shape});
-  if(!pin&&riser&&sized&&Q>1&&(!riser.section||!(+riser.section.Q>+Q))){
-    riser.section={w:sized.w,h:sized.h,d:sized.d||sized.w,shape:sized.shape,R:sized.R,v:sized.v,by:sized.by,Q:+Q||0,label:sized.label||""};
+  if(!pin&&riser&&riser.section&&riser.section.w>0&&Math.abs((+riser.section.Q||0)-(+Q||0))<1){
+    var sec=riser.section;
+    if(Math.abs((sec.w||0)-(sized.w||0))<0.02&&Math.abs((sec.h||0)-(sized.h||0))<0.02&&(sec.shape||"")==(sized.shape||""))return Object.assign({},sec,{R:sized.R,v:sized.v,by:sized.by});
+  }
+  if(!pin&&riser&&sized&&Q>1){
+    var gen=window.__riserSecGen||0;
+    if(riser.__secGen!==gen){riser.__secGen=gen;riser.__secBest=0}
+    if(Q+0.5>=(riser.__secBest||0)){
+      riser.__secBest=Q;
+      riser.section={w:sized.w,h:sized.h,d:sized.d||sized.w,shape:sized.shape,R:sized.R,v:sized.v,by:sized.by,Q:+Q||0,label:sized.label||""};
+    }
   }
   return sized;
 }
@@ -677,14 +705,13 @@ fy=(function(orig){return function(t,e,n){
           let r=ce.risers[rid];
           if(!r||r.shaftId!==id||r.sys!==sys)continue;
           let pinned=r.dMm>0||(r.wMm>0&&r.hMm>0);
-          let fromNet=null;
+          let qUse=Q;
           if(!pinned&&typeof sn!="undefined"&&sn&&sn.risers&&sn.risers[rid]&&sn.risers[rid].pieces){
-            for(let p of sn.risers[rid].pieces){
-              if(!(p.Q>1))continue;
-              if(!fromNet||p.w*p.h>fromNet.w*fromNet.h)fromNet=p;
-            }
+            let bestQ=0;
+            for(let p of sn.risers[rid].pieces){if(p&&p.Q>bestQ)bestQ=p.Q}
+            if(bestQ>1)qUse=bestQ;
           }
-          let sized=fromNet||sizeRiserPiece(r,Q,n);
+          let sized=sizeRiserPiece(r,qUse,n);
           if(sized&&(!best||sized.w*sized.h>best.w*best.h))best=sized;
         }
         return best;

@@ -384,7 +384,8 @@
     else if (s.k === "d") status = (c.ahus && c.ahus.length) ? "open" : "not started";
     else if (s.k === "s4") status = (c.shafts && c.shafts.some((sh) => sh && sh.status !== "ignored")) ? "open" : "not started";
     else if (s.k === "g") {
-      let routed = !!(c.trunks && c.trunks.length);
+      let routed = !!(c.trunks && c.trunks.length) || !!(c.realRoutes);
+      if (!routed && typeof ce !== "undefined" && ce && ce.risers && Object.keys(ce.risers).length) routed = true;
       if (!routed && typeof ce !== "undefined" && ce && ce.storeys) {
         for (const st in ce.storeys) {
           const b = ce.storeys[st];
@@ -397,7 +398,7 @@
       const detail = sc.phases.indexOf("LP5") >= 0 || sc.phases.indexOf("LP3") >= 0;
       status = detail ? (s.warn ? "Missing data" : "open") : "not started";
     }
-    if (s.k === cur && status !== "Complete enough" && s.k !== "s7") status = status === "Missing data" ? "Missing data" : "In progress";
+    if (s.k === cur && status !== "Complete enough" && s.k !== "s7" && !(s.k === "g" && status === "open")) status = status === "Missing data" ? "Missing data" : "In progress";
     return status;
   }
   function stepNote(k) {

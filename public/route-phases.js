@@ -1007,6 +1007,10 @@
       qRun = room && spec > 0 ? Math.max(40, Math.round((room.area || 10) * spec)) : qRun;
     }
     if (duty === "main" && shaft && mainConnected(shaft, c)) return;
+    if (p.storeys && p.storeys[st] && p.storeys[st].segs) {
+      const have = p.storeys[st].segs;
+      for (const sid in have) if (have[sid] && have[sid].routeId === t.id) return;
+    }
     if (duty === "branch" && room) {
       const N0 = nodes(st);
       for (const id in N0) {
@@ -1571,7 +1575,7 @@
       const wrapped = function () {
         window.__skipSettle = 1;
         try { return orig.apply(this, arguments); }
-        finally { window.__skipSettle = 0; }
+        finally { queueMicrotask(function () { window.__skipSettle = 0; }); }
       };
       wrapped.__noSettle = 1;
       Ds = wrapped;
@@ -1581,7 +1585,7 @@
       const wrapped = function () {
         window.__skipSettle = 1;
         try { return orig.apply(this, arguments); }
-        finally { window.__skipSettle = 0; }
+        finally { queueMicrotask(function () { window.__skipSettle = 0; }); }
       };
       wrapped.__noSettle = 1;
       Vd = wrapped;
