@@ -1574,6 +1574,33 @@
     redraw();
   }
 
+  // Run the same post-edit passes settle() runs after an Accept, synchronously,
+  // so Route storey can price a card on exactly the network Accept produces.
+  // The caller snapshots and restores the model; geoSnap is put back here.
+  window.__routeSettleSync = function (recalc) {
+    const saved = geoSnap;
+    let passes = 0;
+    try {
+      for (; passes < 4; passes++) {
+        const diff = editedSinceSnap();
+        if (!diff.stores.size) break;
+        flexStores = diff.stores;
+        let changed = false;
+        try { if (applyFlex()) changed = true; } catch (e) { /* flex */ }
+        try { if (window.__rrConform && window.__rrConform()) changed = true; } catch (e) { /* rules */ }
+        try { if (applyRuleSize(diff.stores, diff.segs)) changed = true; } catch (e) { /* section */ }
+        flexStores = null;
+        geoSnap = takeSnap();
+        if (recalc) recalc();
+        if (!changed) break;
+      }
+    } finally {
+      flexStores = null;
+      geoSnap = saved;
+    }
+    return passes;
+  };
+
   function armUndoSkip() {
     if (typeof Ds === "function" && !Ds.__noSettle) {
       const orig = Ds;
