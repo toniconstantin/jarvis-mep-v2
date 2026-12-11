@@ -1,4 +1,4 @@
-import { routeVariants } from "./routeCore.js?v=5";
+import { routeVariants } from "./routeCore.js?v=6";
 
 self.onmessage = (ev) => {
   try {

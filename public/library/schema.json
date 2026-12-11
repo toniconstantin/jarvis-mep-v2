@@ -138,9 +138,10 @@
       "flange_profile",
       "saddle_on_duct",
       "cut_out",
+      "male_plain",
       null
      ],
-     "description": "Joint end: male_safe_gasket = spigot (Nippelmaß) with factory EPDM double-lip gasket; female_plain = plain spiral-duct end; female_socket = sleeve end (Muffenmaß); flange_profile = rectangular slip-on profile frame; saddle_on_duct = sits on a hole cut into a duct wall"
+     "description": "Joint end: male_safe_gasket = spigot (Nippelmaß) with factory EPDM double-lip gasket; female_plain = plain spiral-duct end; female_socket = sleeve end (Muffenmaß); flange_profile = rectangular slip-on profile frame; saddle_on_duct = sits on a hole cut into a duct wall; male_plain = plain spigot without factory gasket (e.g. air-terminal spigot to EN 1506/EN 13180, slides into a duct or a coupling); cut_out = mounted in a cut-out of a duct wall or wall/floor opening (grilles, floor outlets)"
     }
    }
   },
@@ -1206,6 +1207,12 @@
       "string",
       "null"
      ]
+    },
+    "min_ls": {
+     "$ref": "#/$defs/posnum"
+    },
+    "max_ls": {
+     "$ref": "#/$defs/posnum"
     }
    }
   },
@@ -1280,7 +1287,12 @@
       "linear_slot_diffuser",
       "grille",
       "valve",
-      "nozzle"
+      "nozzle",
+      "displacement_diffuser",
+      "floor_diffuser",
+      "wall_diffuser",
+      "induction_diffuser",
+      "transfer_air_element"
      ]
     },
     "air_function": {
@@ -1335,6 +1347,45 @@
       "string",
       "null"
      ]
+    },
+    "throw_points": {
+     "type": "array",
+     "description": "Throw / jet data exactly as tabulated by the manufacturer (no reading from diagrams unless method says so)",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "flow_m3h"
+      ],
+      "properties": {
+       "flow_m3h": {
+        "type": "number",
+        "minimum": 0
+       },
+       "flow_ls": {
+        "$ref": "#/$defs/num"
+       },
+       "throw_m": {
+        "$ref": "#/$defs/num"
+       },
+       "terminal_velocity_m_s": {
+        "$ref": "#/$defs/num"
+       },
+       "condition": {
+        "type": [
+         "string",
+         "null"
+        ]
+       }
+      }
+     }
+    },
+    "variant_code": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "description": "Manufacturer order-code variant this record stands for (e.g. RFD-Q-Z-A)"
     }
    }
   },
@@ -1432,6 +1483,133 @@
     },
     "max_differential_pressure_pa": {
      "$ref": "#/$defs/num"
+    },
+    "installation_situations": {
+     "type": "array",
+     "description": "Declared installation situations with fire-resistance class, copied from the DoP / manual tables (text as printed, columns merged where the layout required it)",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "classification"
+      ],
+      "properties": {
+       "construction": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "position": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "method": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "min_thickness_mm": {
+        "$ref": "#/$defs/num"
+       },
+       "min_distance_mm": {
+        "type": [
+         "string",
+         "number",
+         "null"
+        ]
+       },
+       "classification": {
+        "type": "string"
+       },
+       "classification_stainless": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "page": {
+        "type": [
+         "string",
+         "null"
+        ]
+       }
+      }
+     }
+    },
+    "casing_length_options_mm": {
+     "type": "array",
+     "items": {
+      "type": "number"
+     },
+     "description": "Standard casing lengths offered; dimensions.length_mm / geometry use default_casing_length_mm"
+    },
+    "default_casing_length_mm": {
+     "$ref": "#/$defs/num"
+    },
+    "weight_kg_by_length": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "additionalProperties": {
+      "$ref": "#/$defs/num"
+     },
+     "description": "weight per casing length (key = length in mm) where printed"
+    },
+    "max_velocity_note": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "source_quality": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "description": "Edition / reliability remarks for the data source"
+    },
+    "mapping_assumptions": {
+     "type": "array",
+     "description": "Interpretations of drawings/labels that are NOT printed values",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "field",
+       "assumption"
+      ],
+      "properties": {
+       "field": {
+        "type": "string"
+       },
+       "assumption": {
+        "type": "string"
+       }
+      }
+     }
+    },
+    "classification_note": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "classification_din4102": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "blade_axis": {
+     "type": [
+      "string",
+      "null"
+     ]
     }
    }
   },
@@ -1577,6 +1755,125 @@
        "accuracy_pct"
       ],
       "additionalProperties": false
+     }
+    },
+    "flow_control": {
+     "enum": [
+      "VAV",
+      "CAV",
+      null
+     ],
+     "description": "VAV = variable volume flow (auxiliary energy), CAV = constant volume flow"
+    },
+    "casing_leakage_class_en1751": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "closed_blade_leakage_class_en1751": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "operating_temperature_c": {
+     "type": [
+      "array",
+      "null"
+     ],
+     "items": {
+      "type": "number"
+     },
+     "minItems": 2,
+     "maxItems": 2
+    },
+    "min_differential_pressure_pa": {
+     "$ref": "#/$defs/num"
+    },
+    "max_differential_pressure_note": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "ranges_by_control_component": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "control_components": {
+        "type": "string"
+       },
+       "min_m3h": {
+        "$ref": "#/$defs/num"
+       },
+       "max_m3h": {
+        "$ref": "#/$defs/num"
+       },
+       "min_ls": {
+        "$ref": "#/$defs/num"
+       },
+       "max_ls": {
+        "$ref": "#/$defs/num"
+       },
+       "page": {
+        "type": [
+         "string",
+         "null"
+        ]
+       }
+      }
+     }
+    },
+    "variant_options": {
+     "type": "array",
+     "description": "Printed variants of the same size (insulation shell -D, flanges -FL, ...) kept as options, not separate components",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "code"
+      ],
+      "properties": {
+       "code": {
+        "type": "string"
+       },
+       "description": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "weight_kg": {
+        "$ref": "#/$defs/posnum"
+       },
+       "length_mm": {
+        "$ref": "#/$defs/posnum"
+       },
+       "dims_mm": {
+        "type": "object",
+        "additionalProperties": {
+         "$ref": "#/$defs/num"
+        }
+       },
+       "connection_end_type": {
+        "$ref": "#/$defs/connection/properties/end_type"
+       },
+       "page": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "note": {
+        "type": [
+         "string",
+         "null"
+        ]
+       }
+      }
      }
     }
    }

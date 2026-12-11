@@ -34,9 +34,9 @@
 | public/scope.js | 20 KB | scope, open items | `bootScope` |
 | public/library/manifest.json | 1 KB | component library index | `lazy` |
 | public/library/schema.json | 39 KB | component JSON Schema | `jarvis-library` |
-| public/library/equipment.json | 507 KB | terminals, dampers, VAV, silencers, AHU | `components` |
-| public/library/ducts.json | 566 KB | round and rectangular duct, fittings index | `generic_reference` |
-| public/library/fittings-lindab-safe.json | 10.5 MB | Lindab Safe fittings, loaded on demand | `duct_fitting` |
+| public/library/core.json | 2.0 MB (95 KB gzip) | VAV/CAV, silencers, AHU, round + small fire-damper families, ductwork, 3 terminal families; loaded at start | `components` |
+| public/library/air-terminals-more.json, fire-dampers-*-rect.json | 6.1 MB + 5.3 MB | other TROX terminals, rectangular fire dampers (FK2, BKA, FK90); prefetched in the background | `components` |
+| public/library/ducts-round-lindab-safe-fittings.json | 10.3 MB | Lindab Safe fittings, loaded on demand | `duct_fitting` |
 | public/library.js | 44 KB | library loader, query, validate, checks | `JarvisLib` |
 | public/library-ui.js | 54 KB | Components browser, pick, import | `JarvisLibUI` |
 | public/css/library.css | 3 KB | library browser layout | `libapp` |
