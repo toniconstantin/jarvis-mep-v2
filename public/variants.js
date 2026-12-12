@@ -166,10 +166,12 @@
     var mep = src.id === S.active ? fromLive() : clone(src.mep);
     var v = { id: uid(), name: nextName() + " — copy of " + short(src), notes: src.notes || "", createdAt: new Date().toISOString(), metrics: clone(src.id === S.active ? metricsNow() : src.metrics), mep: mep };
     add(v); toast(short(v) + " created from " + short(src));
+    return v;
   }
   function newBlank() {
     var v = { id: uid(), name: nextName() + " — Blank", notes: "", createdAt: new Date().toISOString(), metrics: null, mep: blank() };
     add(v); toast(short(v) + " · empty MEP on the same building");
+    return v;
   }
   function remove(id) {
     if (S.list.length < 2) return;
@@ -433,7 +435,7 @@
     switchTo: switchTo, duplicate: duplicate, newBlank: newBlank, remove: remove, importText: importText,
     rename: function (id, name) { var v = byId(id); if (v && name) { v.name = name; paint(); } return v; },
     setNotes: function (id, t) { var v = byId(id); if (v) { v.notes = t || ""; paint(); } return v; },
-    metrics: metricsNow, freshen: freshen, get computing() { return !!S.computing; }, openCompare: openCompare, closeAll: closeAll, csv: csvText
+    metrics: metricsNow, refreshActive: refreshActive, short: short, freshen: freshen, get computing() { return !!S.computing; }, openCompare: openCompare, closeAll: closeAll, csv: csvText
   };
   if (document.readyState === "complete") start(); else window.addEventListener("load", start);
 })();

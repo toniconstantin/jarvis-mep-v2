@@ -23,7 +23,7 @@ export const Route = createFileRoute("/api/jarvis")({
         } catch {
           return json({ error: "invalid JSON" }, 400);
         }
-        if (!Array.isArray(data.messages) || data.messages.length === 0 || data.messages.length > 24) {
+        if (!Array.isArray(data.messages) || data.messages.length === 0 || data.messages.length > 64) {
           return json({ error: "messages missing" }, 400);
         }
 

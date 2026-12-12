@@ -560,6 +560,20 @@
     try { if (window.__kcPendingResize && window.__kcPendingResize().length) warn++; } catch (e) { /* size */ }
     return { bad, warn, groups, n: bad + warn + groups };
   };
+  // Rule violations grouped by rule name (same source as the groups in __kcFindingCount), for Jarvis tools.
+  window.__rrRuleFindings = function () {
+    const by = new Map();
+    try {
+      for (const h of current().values()) {
+        const o = h.obj || {};
+        for (const n of h.bad) {
+          if (!by.has(n)) by.set(n, []);
+          by.get(n).push({ kind: o.kind || null, id: o.id != null ? o.id : null, storey: o.st || o.storey || null });
+        }
+      }
+    } catch (e) { /* rules */ }
+    return [...by.entries()].map(([rule, objects]) => ({ rule, count: objects.length, objects }));
+  };
   window.__rrFindingCount = function () {
     let warn = 0, bad = 0;
     try { warn += current().size; } catch (e) { /* rules */ }
