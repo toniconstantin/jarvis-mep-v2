@@ -1,7 +1,7 @@
 function rtTargetIds(){let rooms=$e[G]&&$e[G].data&&$e[G].data.rooms||[],ids=[];for(let key of tt){let parts=String(key).split("|"),st=parts[0],no=parts.slice(1).join("|");if(st!==G)continue;let r=rooms.find(rm=>rm.no===no||rm.id===no||dt(G,rm)===key);r&&(!window.__scopeRoom||window.__scopeRoom(G,r))&&ids.push(r.id||r.no)}return [...new Set(ids)]}
 function rtActiveRules(){try{let t=z().rules&&z().rules.t||{};return Object.keys(t).filter(k=>t[k])}catch(e){return []}}
 function rtBuildInput(src,targets,shaftId){let data=$e[G].data,rooms=(data.rooms||[]).map(r=>({id:r.id,no:r.no||"",name:r.name||"",use:r.use||r.din||r.name||"",category:r.din||r.use||"",polygon:(r.pts||[]).map(p=>[+p[0],+p[1]])}));let blocked=[];for(let r of data.rooms||[]){if(typeof isStairOrLift==="function"&&isStairOrLift(r)&&r.pts&&r.pts.length>=3)blocked.push(r.pts.map(p=>[+p[0],+p[1]]))}for(let sh of z().shafts||[]){if(sh.status==="ignored")continue;if(shaftId&&sh.id===shaftId)continue;if(sh.storeys&&sh.storeys.length&&!sh.storeys.includes(G))continue;let o=shaftAt(sh,G),poly=o.outline&&o.outline.length>=3?o.outline:sh.outline;if(poly&&poly.length>=3)blocked.push(poly.map(p=>[+p[0],+p[1]]))}let i33=window.__i33?window.__i33():null;let koOn=!i33||!i33.rules||i33.rules.keepOn!==!1;if(koOn){let ko=z().rules&&z().rules.keepOut||[];for(let k of ko){if(k.storey&&k.storey!==G)continue;let pts=k.pts||k.outline;if(pts&&pts.length>=3)blocked.push(pts.map(p=>[+p[0],+p[1]]))}for(let p of z().pins||[]){if(p.storey&&p.storey!==G)continue;if(p.pinned===!1)continue;let w=(p.w||400)/2000;blocked.push([[p.x-w,p.y-w],[p.x+w,p.y-w],[p.x+w,p.y+w],[p.x-w,p.y+w]])}}let preferred=[];try{for(let c of z().constraints||[]){if(!c||c.kind!=="preferredCorridor"||typeof Yd!="function")continue;for(let r of Yd(c,G)||[])if(r.pts&&r.pts.length>=3)preferred.push(r.pts.map(p=>[+p[0],+p[1]]))}}catch(e){}let half=(ce.settings&&ce.settings.minW||.2)/2;let out=rtEngine().fromProject({wallKinds:data.wallKinds||["concrete","light","column"],walls:data.walls||[],rooms,source:{x:src.x,y:src.y},targets,blocked,preferred,halfWidth:half,weights:i33&&i33.weights,rules:i33&&i33.rules});if(i33){out.weights=Object.assign({},out.weights||{},i33.weights);out.rules=i33.rules}return out}
-function rtRun(){let pick=rtPick;if(!pick||!pick.src)return;let gen=++rtGen,input;try{input=rtBuildInput(pick.src,pick.targets,pick.shaftId)}catch(e){me("Route failed");return}rtBusyBar();let w=new Worker("routing/worker.js?v=5",{type:"module"}),done=0;let timer=setTimeout(()=>{if(done)return;done=1;w.terminate();if(gen===rtGen)rtFail("Routing took too long")},45000);w.onmessage=ev=>{if(done)return;done=1;clearTimeout(timer);w.terminate();if(gen!==rtGen)return;if(!ev.data||!ev.data.ok){rtFail(ev.data&&ev.data.error||"Routing failed");return}rtShow(ev.data.variants,input,pick)};w.onerror=()=>{if(done)return;done=1;clearTimeout(timer);w.terminate();if(gen===rtGen)rtFail("Routing failed")};w.postMessage(input)}
+function rtRun(){let pick=rtPick;if(!pick||!pick.src)return;let gen=++rtGen,input;try{input=rtBuildInput(pick.src,pick.targets,pick.shaftId)}catch(e){me("Route failed");return}rtBusyBar();let w=new Worker("routing/worker.js?v=6",{type:"module"}),done=0;let timer=setTimeout(()=>{if(done)return;done=1;w.terminate();if(gen===rtGen)rtFail("Routing took too long")},45000);w.onmessage=ev=>{if(done)return;done=1;clearTimeout(timer);w.terminate();if(gen!==rtGen)return;if(!ev.data||!ev.data.ok){rtFail(ev.data&&ev.data.error||"Routing failed");return}rtShow(ev.data.variants,input,pick)};w.onerror=()=>{if(done)return;done=1;clearTimeout(timer);w.terminate();if(gen===rtGen)rtFail("Routing failed")};w.postMessage(input)}
 function rtFail(msg){rtBarRemove(),me(msg||"Routing failed")}
 function rtBusyBar(){let el=rtBar();el.innerHTML='<span>Routing…</span>'}
 function rtBar(){let el=document.getElementById("rtbar");if(!el){el=document.createElement("div");el.id="rtbar";el.style.cssText="position:fixed;left:50%;bottom:48px;transform:translateX(-50%);z-index:78;background:#fff;border:1px solid #d5dbe3;border-radius:10px;padding:8px;box-shadow:0 10px 28px rgba(20,40,70,.18);display:flex;gap:6px;flex-wrap:wrap;align-items:stretch;max-width:min(720px,calc(100% - 16px));font:12px/1.3 system-ui";document.body.appendChild(el)}return el}
@@ -49,7 +49,7 @@ function rsTrunkPoint(trunk,ids){let rooms=$e[G]&&$e[G].data&&$e[G].data.rooms||
 function rsDistTrunk(x,y,trunk){if(!trunk||!trunk.pts)return 99;let bd=99;for(let i=1;i<trunk.pts.length;i++){let a=trunk.pts[i-1],b=trunk.pts[i],dx=b[0]-a[0],dy=b[1]-a[1],l2=dx*dx+dy*dy||1,t=Math.max(0,Math.min(1,((x-a[0])*dx+(y-a[1])*dy)/l2));bd=Math.min(bd,Math.hypot(a[0]+t*dx-x,a[1]+t*dy-y))}return bd}
 function rsNeed(r,sys){try{let q=Et(G,r,z());return sys==="ETA"||sys==="EHA"?(q.qEta||0):(q.qSup||0)}catch(e){return 0}}
 function rsBlocks(input,jobs,self){let rooms=$e[G]&&$e[G].data&&$e[G].data.rooms||[];input.blocked=input.blocked||[];let mine=new Set((self&&self.rooms||[]).map(String));for(let job of jobs){if(job===self)continue;if(self&&job.zone&&self.zone&&job.zone.id===self.zone.id)continue;if(self&&job.shaft&&self.shaft&&job.shaft.id&&job.shaft.id===self.shaft.id)continue;for(let no of job.zone.rooms||[]){if(mine.has(String(no)))continue;let r=rooms.find(rm=>String(rm.no)===String(no)||String(rm.id)===String(no));if(!r||!r.pts||r.pts.length<3)continue;if(/flur|corridor|gang|korridor|diele|foyer|halle/i.test((r.name||"")+" "+(r.use||"")))continue;input.blocked.push(r.pts.map(p=>[+p[0],+p[1]]))}}}
-function rsRoute(input,cb){let w=new Worker("routing/worker.js?v=5",{type:"module"}),done=0,timer=setTimeout(()=>{if(done)return;done=1;w.terminate();cb(null,"timeout")},45000);w.onmessage=ev=>{if(done)return;done=1;clearTimeout(timer);w.terminate();if(!ev.data||!ev.data.ok)cb(null,(ev.data&&ev.data.error)||"fail");else cb(ev.data.variants||[])};w.onerror=()=>{if(done)return;done=1;clearTimeout(timer);w.terminate();cb(null,"fail")};w.postMessage(input)}
+function rsRoute(input,cb){let w=new Worker("routing/worker.js?v=6",{type:"module"}),done=0,timer=setTimeout(()=>{if(done)return;done=1;w.terminate();cb(null,"timeout")},45000);w.onmessage=ev=>{if(done)return;done=1;clearTimeout(timer);w.terminate();if(!ev.data||!ev.data.ok)cb(null,(ev.data&&ev.data.error)||"fail");else cb(ev.data.variants||[])};w.onerror=()=>{if(done)return;done=1;clearTimeout(timer);w.terminate();cb(null,"fail")};w.postMessage(input)}
 function rsWant(r,sys){if(!r)return false;try{if(typeof isStairOrLift==="function"&&isStairOrLift(r))return false}catch(e){}if(/schacht|shaft|kern|core/i.test((r.name||"")+" "+(r.no||"")))return false;if(rsNeed(r,sys)>1)return true;try{if(z().roomAssignment[dt(G,r)])return true}catch(e){}try{var bag=ce.storeys&&ce.storeys[G];if(bag&&bag.nodes)for(var id in bag.nodes){var n=bag.nodes[id];if(n&&n.kind==="terminal"&&(n.roomId===r.id||String(n.roomNo)===String(r.no))&&(!sys||!n.sys||n.sys===sys))return true}}catch(e){}return false}
 function rsEnsureZones(){var cons=z(),existing=(cons.zones&&cons.zones[G])||[];if(existing.length)return{zones:existing,made:false,nShaft:0,nRiser:0};var rooms=$e[G]&&$e[G].data&&$e[G].data.rooms||[];var shafts=(cons.shafts||[]).filter(function(s){return s&&s.status!=="ignored"&&s.storeys&&s.storeys.includes(G)});var zones=[];try{zones=eu(G,rooms,cons)||[]}catch(e){zones=[]}if(!zones.length&&shafts.length){var sys=rtSys(typeof Vn!=="undefined"?Vn:"SUP");var useful=rooms.filter(function(r){return rsWant(r,sys)});if(useful.length){var built=shafts.map(function(s){return{id:"Z-"+G+"-"+s.id,shaftId:s.id,rooms:[],status:"suggested"}});useful.forEach(function(r){var a=0,best=1e9;shafts.forEach(function(s,i){var p=shaftAt(s,G),d=Math.hypot((r.c?r.c[0]:0)-p.x,(r.c?r.c[1]:0)-p.y);if(d<best){best=d;a=i}});built[a].rooms.push(r.no||r.id)});zones=built.filter(function(zn){return zn.rooms.length})}}var nRiser=0;if(!zones.length&&!shafts.length){var sy0=rtSys(typeof Vn!=="undefined"?Vn:"SUP"),bag={},list=[];["SUP","ETA","ODA","EHA"].forEach(function(sy){var free=typeof rsFreeOnStorey==="function"?rsFreeOnStorey(sy):[];free.forEach(function(g){if(!g||g.shaftId||bag[g.riser.id])return;bag[g.riser.id]=1;list.push(g)})});nRiser=list.length;if(list.length){var useful2=rooms.filter(function(r){return rsWant(r,sy0)});var built2=list.map(function(g){return{id:"Z-"+G+"-"+g.riser.id,shaftId:null,riserId:g.riser.id,rooms:[],status:"suggested"}});useful2.forEach(function(r){var a=0,best=1e9,cx=r.c?r.c[0]:0,cy=r.c?r.c[1]:0;list.forEach(function(g,i){var d=Math.hypot(cx-g.x,cy-g.y);if(d<best){best=d;a=i}});built2[a].rooms.push(r.no||r.id)});zones=built2.filter(function(zn){return zn.rooms.length})}}return{zones:zones,made:!!zones.length,nShaft:shafts.length,nRiser:nRiser}}
 function rsStart(opts){opts=opts||{};if(!rtEngine()){me("Routing engine still loading");return opts.fromChat?{posted:!0,error:"loading"}:void 0}let st=opts.storey&&opts.storey!=="active"?opts.storey:G;if($e[st]&&st!==G)Yt(st);if(window.__scopeStorey&&!window.__scopeStorey(G)){me("This storey is outside the scope.");return opts.fromChat?{error:"scope",summary:"This storey is outside the scope.",posted:!0}:void 0}let sys=rtSys(opts.airType||Vn);rtState=null;if(typeof prState!=="undefined")prState=null;let token=++rtGen;rtBarRemove();if(rtG)rn(rtG);let pack=rsEnsureZones(),zones=pack.zones||[];window.__rsSynth=pack.made?zones.map(function(zn){return Object.assign({},zn,{status:"suggested"})}):null;if(!zones.length){let msg=pack.nShaft||pack.nRiser?"Nothing on this storey has supply or extract yet. Give a room air, or place a terminal, then Route storey.":"Add a shaft or a riser, then Route storey connects it to the rooms.";me(msg);return opts.fromChat?{error:"no route",summary:msg,posted:!0}:void 0}if(pack.made)me("Routing "+G+" from the riser to the rooms that already have supply, an AHU or a terminal.");let rooms=$e[G].data.rooms||[],inZ=new Set();for(let zn of zones)for(let no of zn.rooms||[])inZ.add(String(no));let unzoned=[];for(let r of rooms){if(window.__scopeRoom&&!window.__scopeRoom(G,r))continue;if(inZ.has(String(r.no))||inZ.has(String(r.id)))continue;if(rsWant(r,sys))unzoned.push(r.no||r.id)}let systems=[sys];if(systems.indexOf("SUP")<0)systems.push("SUP");if(systems.indexOf("ETA")<0)systems.push("ETA");let jobs=[];for(let zn of zones){let scopeSkip=!!(window.__scopeZone&&!window.__scopeZone(G,zn));let sh=(z().shafts||[]).find(s=>s.id===zn.shaftId)||null;let trunk=(z().trunks||[]).find(t=>t.storey===G&&sh&&t.shaftId===zn.shaftId&&t.pts&&t.pts.length>=2&&t.status!=="ignored"&&t.kind==="storey-main");for(let sy of systems){let risers=sh?rtRisersOnShaft(sh.id,sy):[];if(!risers.length&&zn.riserId&&ce.risers[zn.riserId]&&ce.risers[zn.riserId].sys===sy){let got=rtFromRiser(ce.risers[zn.riserId],sy);if(got)risers=[got]}if(!risers.length&&!sh){let near=typeof rsFreeOnStorey==="function"?rsFreeOnStorey(sy):[];if(near.length)risers=[near[0]]}let ids=[];for(let no of zn.rooms||[]){let r=rooms.find(rm=>String(rm.no)===String(no)||String(rm.id)===String(no));if(r&&(!window.__scopeRoom||window.__scopeRoom(G,r))&&rsServe(r,sy))ids.push(r.id||r.no)}if(!ids.length)continue;let plan=sh&&!risers.length&&typeof rsPlanPoint==="function"?rsPlanPoint(sh,sy):null;jobs.push({zone:zn,shaft:sh,sys:sy,riser:risers[0]||null,plan:plan,rooms:ids,trunk:trunk||null,variants:null,i:0,err:scopeSkip?"out of scope":(!risers.length&&!plan&&!trunk)?"no riser":null,src:null})}}if(!jobs.length){me("Nothing to route on "+G+".");return opts.fromChat?{error:"no route",summary:"Nothing to route on "+G+".",posted:!0}:void 0}rtBusyBar();rsStep(jobs,0,sys,!!opts.fromChat,unzoned,token);return opts.fromChat?{posted:!0}:void 0}
@@ -828,3 +828,186 @@ rsPaint=function(){
   all.onclick=function(){if(rtState&&rtState.jobs)rtState.jobs.forEach(function(j){j.i=0});rsAccept("all")};el.appendChild(all);
   var rej=document.createElement("button");rej.type="button";rej.textContent="Reject";rej.style.cssText="font:inherit;padding:6px 8px;border:1px solid #d5dbe3;border-radius:8px;background:#fff;cursor:pointer";rej.onclick=function(){rtAskReject()};el.appendChild(rej);
 };
+
+/* P24d — two shafts per system, clean angles, card selection.
+   - A duplicate is only a duplicate inside this riser's own network: the
+     second shaft's trunk of the same system is no longer dropped where it
+     shares the corridor with the first one (that left it at 0 m³/h).
+   - Trunk joints never snap onto terminals (that zig-zagged trunks through
+     terminals and could join two risers' networks); only the router's own
+     branch ends become the room's terminal.
+   - After writing, every duct that is not a multiple of 45° is straightened:
+     short skews move the joint (and its short run), otherwise an L bend.
+   - Clicking a card selects it, its Accept button accepts that one card,
+     hover only previews; Accept all writes each job's selected card. */
+function rsOwnNet(startId){
+  var seen=new Set();if(!startId||!Q().nodes[startId])return seen;
+  var adj={};for(var sid in Q().segs){var s=Q().segs[sid];if(!s)continue;(adj[s.a]||(adj[s.a]=[])).push(s.b);(adj[s.b]||(adj[s.b]=[])).push(s.a)}
+  var st=[startId];seen.add(startId);
+  while(st.length){var u=st.pop();var nb=adj[u]||[];for(var i=0;i<nb.length;i++)if(!seen.has(nb[i])){var nn=Q().nodes[nb[i]];if(nn&&nn.kind==="source")continue;seen.add(nb[i]);st.push(nb[i])}}
+  return seen;
+}
+function rsDupOwn(a,b,own){
+  var na=Q().nodes[a],nb=Q().nodes[b];if(!na||!nb)return false;
+  for(var id in Q().segs){var s=Q().segs[id];if(!s)continue;
+    if((s.a===a&&s.b===b)||(s.a===b&&s.b===a))return true;
+    if(!own.has(s.a)||!own.has(s.b))continue;
+    var sa=Q().nodes[s.a],sb=Q().nodes[s.b];if(!sa||!sb)continue;
+    var d1=Math.hypot(sa.x-na.x,sa.y-na.y)+Math.hypot(sb.x-nb.x,sb.y-nb.y);
+    var d2=Math.hypot(sa.x-nb.x,sa.y-nb.y)+Math.hypot(sb.x-na.x,sb.y-na.y);
+    // short stubs (weld pieces of 0.1-0.2 m) are never duplicates of each other
+    var lim=Math.min(0.3,0.4*Math.min(Math.hypot(na.x-nb.x,na.y-nb.y),Math.hypot(sa.x-sb.x,sa.y-sb.y)));
+    if(Math.min(d1,d2)<lim)return true}
+  return false;
+}
+function rsOdd(a,b){var dx=Math.abs(b.x-a.x),dy=Math.abs(b.y-a.y),l=Math.hypot(dx,dy);if(l<0.02)return false;if(Math.min(dx,dy)<=0.01)return false;if(Math.abs(dx-dy)<=0.012*l)return false;return true}
+function rsStraighten(created,routeId,sys){
+  var segsAt=function(id){var out=[];for(var sid in Q().segs){var s=Q().segs[sid];if(s&&(s.a===id||s.b===id))out.push(sid)}return out};
+  var movable=function(id){var n=Q().nodes[id];return !!(n&&created.has(id)&&n.kind==="joint"&&!n.pinned)};
+  function tryChain(id,horiz,val,skip){
+    // move node id (and the nodes on its straight run) so that its y (horiz) or x equals val
+    var run=[id],seen=new Set([id]),k=0;
+    while(k<run.length){var u=run[k++],nu=Q().nodes[u];
+      var ss=segsAt(u);
+      for(var i=0;i<ss.length;i++){var sid=ss[i];if(sid===skip)continue;var s=Q().segs[sid],o=s.a===u?s.b:s.a,no=Q().nodes[o];if(!no)return false;
+        var dx=Math.abs(no.x-nu.x),dy=Math.abs(no.y-nu.y);
+        var along=horiz?dy<=0.01&&dx>0.01:dx<=0.01&&dy>0.01;   // same run: moves with us
+        var across=horiz?dx<=0.01:dy<=0.01;                   // perpendicular: stays straight
+        if(along){if(seen.has(o))continue;if(!movable(o))return false;seen.add(o);run.push(o);if(run.length>4)return false}
+        else if(!across)return false}}
+    run.forEach(function(nid){var n=Q().nodes[nid];if(horiz)n.y=+(+val).toFixed(3);else n.x=+(+val).toFixed(3)});
+    return true;
+  }
+  for(var pass=0;pass<3;pass++){
+    var changed=0;
+    for(var sid in Q().segs){var s=Q().segs[sid];if(!s||s.routeId!==routeId)continue;
+      var a=Q().nodes[s.a],b=Q().nodes[s.b];if(!a||!b||!rsOdd(a,b))continue;
+      var dx=Math.abs(b.x-a.x),dy=Math.abs(b.y-a.y),horiz=dx>=dy,small=Math.min(dx,dy);
+      var ok=false;
+      if(small<=0.25){
+        if(movable(s.b))ok=tryChain(s.b,horiz,horiz?a.y:a.x,sid);
+        if(!ok&&movable(s.a))ok=tryChain(s.a,horiz,horiz?b.y:b.x,sid);
+      }
+      if(!ok){
+        var fa=!movable(s.a),f=fa?a:(!movable(s.b)?b:a),o=f===a?b:a;
+        var cx=horiz?f.x:o.x,cy=horiz?o.y:f.y;
+        var cid=mr("joint",+cx,+cy,{sys:sys,routeId:routeId});created.add(cid);
+        var A=s.a,B=s.b;delete Q().segs[sid];
+        var s1=Lr(A,cid),s2=Lr(cid,B);
+        if(s1)Q().segs[s1].routeId=routeId;if(s2)Q().segs[s2].routeId=routeId;
+        try{cdMark("node:"+G+"|"+cid,"Jarvis (accepted)")}catch(e){}
+      }
+      changed++;
+    }
+    if(!changed)break;
+  }
+}
+rsWrite=function(job,sys,salt){
+  sys=job.sys||sys;
+  var v=job.variants&&job.variants[job.i||0];
+  if(!v||!job.src)return;
+  var routeId="RS"+Date.now().toString(36)+(salt==null?"":salt);
+  var rooms=($e[G]&&$e[G].data&&$e[G].data.rooms)||[];
+  var nodes=new Map(),created=new Set();
+  window.__rsUsedTerm={};
+  var riserNode=job.riser&&job.riser.nodeId;
+  var rn=riserNode&&Q().nodes[riserNode];
+  if(v.source&&rn&&isFinite(+v.source.x)&&Math.hypot(+v.source.x-rn.x,+v.source.y-rn.y)>1.2){
+    rn.x=+v.source.x;rn.y=+v.source.y;
+    if(job.riser){job.riser.x=rn.x;job.riser.y=rn.y}
+    var rid=rn.riserId;if(rid&&ce.risers&&ce.risers[rid]){ce.risers[rid].x=rn.x;ce.risers[rid].y=rn.y}
+  }
+  var rx=rn?rn.x:job.riser?job.riser.x:job.src.x,ry=rn?rn.y:job.riser?job.riser.y:job.src.y;
+  var own=rsOwnNet(riserNode);
+  // route terminal point -> the room's real terminal (same system, not taken)
+  var termAt=[],taken={};
+  (v.result.terminals||[]).forEach(function(t){
+    if(!t||t.roomId==="__fix__")return;
+    var best=null,bd=0.55;
+    for(var id in Q().nodes){var n=Q().nodes[id];if(!n||n.kind!=="terminal"||(n.sys&&sys&&n.sys!==sys)||taken[id])continue;
+      var d=Math.hypot(n.x-t.x,n.y-t.y);if(d<bd){bd=d;best=id}}
+    if(best)taken[best]=1;
+    termAt.push({t:t,id:best});
+  });
+  function termFor(x,y){for(var i=0;i<termAt.length;i++){var e=termAt[i];if(e.id&&Math.hypot(e.t.x-x,e.t.y-y)<0.12)return e.id}return null}
+  function nodeAt(x,y,kind,extra){
+    extra=extra||{};
+    var tId=termFor(+x,+y);
+    if(tId){window.__rsUsedTerm[tId]=1;own.add(tId);return tId}
+    if(kind!=="terminal"&&riserNode&&Math.hypot(+x-rx,+y-ry)<1.2)return riserNode;
+    var k=(+x).toFixed(2)+","+(+y).toFixed(2);
+    if(nodes.has(k)){var prev=nodes.get(k),pn=Q().nodes[prev];if(pn&&kind==="terminal"&&pn.kind==="joint")Object.assign(pn,{kind:"terminal"},extra);return prev}
+    var id=mr(kind,+x,+y,Object.assign({sys:sys,routeId:routeId},extra));
+    nodes.set(k,id);created.add(id);own.add(id);
+    try{cdMark("node:"+G+"|"+id,"Jarvis (accepted)")}catch(e){}
+    return id;
+  }
+  if(riserNode&&Q().nodes[riserNode])try{cdMark("node:"+G+"|"+riserNode,"Jarvis (accepted)")}catch(e){}
+  else nodeAt(job.src.x,job.src.y,"joint",{});
+  var segs=v.result.segments||[];
+  for(var i=0;i<segs.length;i++){
+    var s=segs[i],a=nodeAt(s.a[0],s.a[1],"joint",{}),b=nodeAt(s.b[0],s.b[1],"joint",{});
+    if(a===b||rsDupOwn(a,b,own))continue;
+    var sid=Lr(a,b);
+    if(sid){Q().segs[sid].routeId=routeId;try{cdMark("seg:"+G+"|"+sid,"Jarvis (accepted)")}catch(e){}}
+  }
+  // route terminals with no real terminal: create one where the branch ends
+  termAt.forEach(function(e){
+    var t=e.t,room=null;
+    for(var ri=0;ri<rooms.length;ri++){var rm=rooms[ri];if(rm.id===t.roomId||rm.no===t.roomId||String(rm.no)===String(t.no)){room=rm;break}}
+    var tid=e.id||nodeAt(t.x,t.y,"terminal",{roomId:room&&room.id,roomNo:room&&room.no});
+    var tn=Q().nodes[tid];if(!tn)return;
+    var deg=0;for(var sid2 in Q().segs){var sg=Q().segs[sid2];if(sg&&(sg.a===tid||sg.b===tid))deg++}
+    if(deg)return;
+    var nearJ=null,njd=0.6;
+    created.forEach(function(jid){var jn=Q().nodes[jid];if(!jn||jid===tid||jn.kind==="terminal")return;var jd=Math.hypot(jn.x-tn.x,jn.y-tn.y);if(jd<njd){njd=jd;nearJ=jid}});
+    if(nearJ){var ls=Lr(tid,nearJ);if(ls)Q().segs[ls].routeId=routeId}
+  });
+  try{rsStraighten(created,routeId,sys)}catch(e){console.warn("straighten",e)}
+};
+rsGhost=function(){
+  var y=Ft==="2d"?gt+.08:(typeof Xt==="function"?Xt():2.6);
+  if(!rtState||!rtState.jobs)return;
+  var hv=rtState.hover||null;
+  rtState.jobs.forEach(function(job,idx){
+    var vi=hv&&hv.job===job?hv.vi:(job.i||0);
+    var v=job.variants&&job.variants[vi];if(!v)return;
+    var dim=hv&&hv.job!==job;
+    var mat=function(){return new ar({color:rsCol(idx),dashSize:.4,gapSize:.18,transparent:!0,opacity:dim?.35:.85})};
+    (v.result.segments||[]).forEach(function(s){var line=new ai(new kt().setFromPoints([Oe(s.a[0],s.a[1],y),Oe(s.b[0],s.b[1],y)]),mat());line.computeLineDistances();rtG.add(line)});
+  });
+};
+(function(){
+  var basePaint=rsPaint;
+  function reGhost(){try{if(rtG)rn(rtG);rsGhost()}catch(e){}}
+  rsPaint=function(){
+    if(!rtState||rtState.kind!=="storey")return;
+    rtState.hover=null;
+    basePaint();
+    var el=rtBar();if(!el)return;
+    var note=el.firstChild;if(note&&note.tagName==="DIV")note.textContent=note.textContent.replace("cards show the network Accept writes","click a card to select it, Accept all writes the selected cards");
+    // rebind the cards: basePaint draws them in job order, top 3 per job
+    var cards=[].slice.call(el.querySelectorAll("button")).filter(function(b){return /· Accept$/.test((b.lastChild&&b.lastChild.textContent)||"")});
+    var k=0;
+    rtState.jobs.forEach(function(job,idx){
+      var vars=job.variants||[];if(job.err||!vars.length)return;
+      vars.slice(0,3).forEach(function(v,vi){
+        var card=cards[k++];if(!card)return;
+        card.dataset.rsJob=String(idx);card.dataset.rsVar=String(vi);
+        var foot=card.lastChild;
+        foot.innerHTML=oe("score "+(v.score!=null?v.score:"")+(vi===0?" · best":"")+((job.i||0)===vi?" · selected":""))+' · <span class="rsacc" role="button" tabindex="0" style="color:#0a7f99;text-decoration:underline;cursor:pointer">Accept</span>';
+        card.onmouseenter=function(){if(!rtState||rtState.kind!=="storey")return;rtState.hover={job:job,vi:vi};reGhost()};
+        card.onmouseleave=function(){if(!rtState||rtState.kind!=="storey")return;if(rtState.hover&&rtState.hover.job===job&&rtState.hover.vi===vi)rtState.hover=null;reGhost()};
+        card.onclick=function(ev){
+          if(!rtState||rtState.kind!=="storey")return;
+          var at=rtState.jobs.indexOf(job);if(at<0)return;
+          job.i=vi;
+          if(ev&&ev.target&&ev.target.classList&&ev.target.classList.contains("rsacc")){rtState.hover=null;rsAccept(at);return}
+          rsPaint();reGhost();
+        };
+      });
+    });
+    var all=[].slice.call(el.querySelectorAll("button")).find(function(b){return b.textContent==="Accept all"});
+    if(all)all.onclick=function(){if(!rtState||rtState.kind!=="storey")return;rtState.hover=null;rtState.jobs.forEach(function(j){var n=(j.variants||[]).length;if(!(j.i>=0&&j.i<n))j.i=0});rsAccept("all")};
+  };
+})();

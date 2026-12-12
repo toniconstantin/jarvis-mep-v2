@@ -905,15 +905,40 @@
     return net;
   }
 
+  var lazyPending = Object.create(null);
   function loadLazy(file) {
     if (lazyLoaded[file]) return Promise.resolve(lazyLoaded[file]);
-    return fetchJson("library/" + file).then(function (data) {
+    if (lazyPending[file]) return lazyPending[file];
+    lazyPending[file] = fetchJson("library/" + file).then(function (data) {
       var list = componentsOf(data);
       builtins = builtins.concat(list);
       lazyLoaded[file] = list.length;
+      delete lazyPending[file];
       rebuild();
+      try { window.dispatchEvent(new CustomEvent("jarvis-library-loaded", { detail: { file: file, count: list.length } })); } catch (e) {}
       return list.length;
-    });
+    }, function (err) { delete lazyPending[file]; throw err; });
+    return lazyPending[file];
+  }
+
+  function lazyFiles(pred) {
+    return ((manifest && manifest.files) || []).filter(function (f) { return f && f.lazy && pred(f); });
+  }
+
+  // all lazy files that hold this category (e.g. "fire_damper" -> the rectangular families)
+  function loadCategory(cat) {
+    return Promise.all(lazyFiles(function (f) { return !cat || (f.groups || []).indexOf(cat) >= 0; }).map(function (f) { return loadLazy(f.file); }));
+  }
+
+  function prefetch() {
+    var list = lazyFiles(function (f) { return f.prefetch; });
+    var i = 0;
+    (function next() {
+      if (i >= list.length) return;
+      var f = list[i++];
+      var go = function () { loadLazy(f.file).catch(function (e) { console.warn("library", e); }).then(next); };
+      if (window.requestIdleCallback) requestIdleCallback(go, { timeout: 1500 }); else setTimeout(go, 50);
+    })();
   }
 
   function registerTools() {
@@ -1004,6 +1029,7 @@
     try { absorbProject(); } catch (e) {}
     try { hookApp(); } catch (e) { console.warn(e); }
     try { if (window.__kcRenderChecks) window.__kcRenderChecks(); } catch (e) {}
+    try { prefetch(); } catch (e) {}
     return { ok: true, count: allLoaded().length };
   }).catch(function (err) {
     failLoad(err);
@@ -1014,6 +1040,9 @@
     ready: ready,
     load: function () { return ready; },
     loadLazy: loadLazy,
+    loadCategory: loadCategory,
+    loadAll: function () { return loadCategory(null); },
+    total: function () { return (manifest && manifest.total) || null; },
     query: query,
     get: function (id) { return byId[id] || null; },
     all: allLoaded,

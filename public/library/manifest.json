@@ -1,37 +1,85 @@
 {
- "version": "0.1",
- "built": "2026-12-04",
+ "version": "0.2",
+ "built": "2026-12-11",
+ "total": 5098,
+ "byCategory": {
+  "air_handling_unit": 55,
+  "air_terminal": 1602,
+  "duct_segment_rect": 2,
+  "duct_fitting": 1879,
+  "duct_segment_round": 33,
+  "fire_damper": 1341,
+  "duct_silencer": 25,
+  "vav_controller": 161
+ },
+ "sourceFiles": 75,
  "files": [
   {
-   "file": "equipment.json",
+   "file": "core.json",
    "groups": [
+    "air_handling_unit",
     "air_terminal",
-    "fire_damper",
-    "vav_controller",
-    "duct_silencer",
-    "air_handling_unit"
-   ],
-   "count": 183,
-   "lazy": false
-  },
-  {
-   "file": "ducts.json",
-   "groups": [
-    "duct_segment_round",
+    "duct_fitting",
     "duct_segment_rect",
-    "duct_fitting"
+    "duct_segment_round",
+    "duct_silencer",
+    "fire_damper",
+    "vav_controller"
    ],
-   "count": 57,
-   "lazy": false
+   "count": 508,
+   "lazy": false,
+   "bytes": 1985124
   },
   {
-   "file": "fittings-lindab-safe.json",
+   "file": "air-terminals-more.json",
+   "groups": [
+    "air_terminal"
+   ],
+   "count": 1548,
+   "lazy": true,
+   "prefetch": true,
+   "bytes": 6108024
+  },
+  {
+   "file": "ducts-round-lindab-safe-fittings.json",
    "groups": [
     "duct_fitting"
    ],
    "count": 1857,
-   "lazy": true
+   "lazy": true,
+   "prefetch": false,
+   "bytes": 10306257
+  },
+  {
+   "file": "fire-dampers-schako-bka-en-rect.json",
+   "groups": [
+    "fire_damper"
+   ],
+   "count": 408,
+   "lazy": true,
+   "prefetch": true,
+   "bytes": 2168533
+  },
+  {
+   "file": "fire-dampers-trox-fk2-eu-rect.json",
+   "groups": [
+    "fire_damper"
+   ],
+   "count": 300,
+   "lazy": true,
+   "prefetch": true,
+   "bytes": 1660694
+  },
+  {
+   "file": "fire-dampers-wildeboer-fk90-rect.json",
+   "groups": [
+    "fire_damper"
+   ],
+   "count": 477,
+   "lazy": true,
+   "prefetch": true,
+   "bytes": 1438666
   }
  ],
- "sources": "Manufacturer data sheets plus literature fallbacks in duct.generic_reference (VDI 3803-6 Entwurf 2023-07 primary, ASHRAE PHVAC9 secondary). Every entry keeps sources[] (url, title, edition, accessed, official). null = not published."
+ "sources": "Manufacturer data sheets plus literature fallbacks in duct.generic_reference (VDI 3803-6 Entwurf 2023-07 primary, ASHRAE PHVAC9 secondary). Every entry keeps sources[]. null = not published."
 }

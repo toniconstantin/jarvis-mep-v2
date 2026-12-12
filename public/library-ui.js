@@ -25,15 +25,8 @@
   function catNow() { return S.tab === "duct" ? S.duct : S.tab; }
 
   function ensureLazy() {
-    if (S.tab === "duct" && S.duct === "duct_fitting") {
-      var man = window.JarvisLib && JarvisLib.manifest && JarvisLib.manifest();
-      var file = "fittings-lindab-safe.json";
-      if (man && man.files) {
-        var hit = man.files.filter(function (f) { return f.lazy && (f.groups || []).indexOf("duct_fitting") >= 0; })[0];
-        if (hit) file = hit.file;
-      }
-      return JarvisLib.loadLazy(file);
-    }
+    if (!window.JarvisLib) return Promise.resolve();
+    if (JarvisLib.loadCategory) return JarvisLib.loadCategory(catNow());
     return Promise.resolve();
   }
 

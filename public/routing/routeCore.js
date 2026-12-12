@@ -1256,6 +1256,9 @@ export function routeTree(input, weightOverride) {
     else if (t.roomId && !unreachable.includes(t.roomId)) { unreachable.push(t.roomId); why[t.roomId] = "branch crossed a blocked area and was dropped"; }
   }
   delete input.__why;
+  // A trunk ends at its last branch: drop dead-end pieces that feed no
+  // terminal (they ran into the other shaft's wing and doubled its trunk).
+  clean = pruneDeadEnds(clean, keptTerms, srcFree, source);
   const linked = keptTerms.length > 0 && parted.srcDist < 1.5 && keptTerms.length >= Math.ceil(Math.max(terminals.length, 1) * 0.6);
   const metrics = metricsOf(clean, keptTerms, source, g, input.preferred);
   return {
@@ -1270,6 +1273,27 @@ export function routeTree(input, weightOverride) {
     trunkSegs,
     linked: !!linked
   };
+}
+
+function pruneDeadEnds(segs, terms, srcFree, source) {
+  const kk = p => (+p[0]).toFixed(2) + "," + (+p[1]).toFixed(2);
+  let out = segs.slice();
+  const keep = (p) => {
+    if (hypot(p[0] - srcFree.x, p[1] - srcFree.y) < 0.6 || hypot(p[0] - source.x, p[1] - source.y) < 0.6) return true;
+    for (const t of terms) if (hypot(p[0] - t.x, p[1] - t.y) < 0.55) return true;
+    return false;
+  };
+  for (let pass = 0; pass < 400; pass++) {
+    const deg = new Map();
+    for (const s of out) for (const p of [s.a, s.b]) deg.set(kk(p), (deg.get(kk(p)) || 0) + 1);
+    const next = out.filter(s => {
+      for (const p of [s.a, s.b]) if (deg.get(kk(p)) === 1 && !keep(p)) return false;
+      return true;
+    });
+    if (next.length === out.length || !next.length) break;
+    out = next;
+  }
+  return out;
 }
 
 function orthoAttach(pts, join) {
