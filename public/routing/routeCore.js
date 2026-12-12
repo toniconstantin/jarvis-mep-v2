@@ -65,6 +65,16 @@ function segHit(a, b, c, d) {
   return null;
 }
 
+function segHitIncl(a, b, c, d) {
+  const rX = b[0] - a[0], rY = b[1] - a[1], sX = d[0] - c[0], sY = d[1] - c[1];
+  const den = rX * sY - rY * sX;
+  if (Math.abs(den) < 1e-12) return null;
+  const t = ((c[0] - a[0]) * sY - (c[1] - a[1]) * sX) / den;
+  const u = ((c[0] - a[0]) * rY - (c[1] - a[1]) * rX) / den;
+  if (t >= -1e-6 && t <= 1 + 1e-6 && u > 0.02 && u < 0.98) return { t, u };
+  return null;
+}
+
 function distPointSeg(px, py, ax, ay, bx, by) {
   const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
   if (l2 < 1e-12) return hypot(px - ax, py - ay);
@@ -874,7 +884,7 @@ function seedTrunk(g, input, tree, segments, treeSegs, srcFree, weights) {
   if (pts.length < 2) return;
   // Outside the rooms is never cheap for a trunk: that is how trunks ended up
   // running outside the building footprint.
-  const outside = Math.max(weights.otherPerM, weights.roomPerM) * 2;
+  const outside = Math.max(weights.otherPerM, weights.roomPerM) * 6;
   const w = input.trunkMode === "along"
     ? { ...weights, roomPerM: weights.corridorPerM, otherPerM: outside, targetPerM: weights.corridorPerM }
     : { ...weights, otherPerM: outside };
@@ -935,7 +945,7 @@ function collectTargets(g, input, source, targets, unreachable) {
         seen.add(key);
         const cell = cellInRoom(g, ri, +t.x, +t.y) || nearestFree(g, +t.x, +t.y, 1.8);
         if (!cell) { pushFail(); continue; }
-        targets.push({ room, ri, ...cell, far: hypot(cell.x - source.x, cell.y - source.y) });
+        targets.push({ room, ri, ...cell, tx: +t.x, ty: +t.y, far: hypot(cell.x - source.x, cell.y - source.y) });
       }
     } else {
       let aim = null, ad = Infinity;
@@ -1002,10 +1012,24 @@ function pullInside(rooms, x, y, cx, cy) {
 function corridorPolyline(input) {
   const src = input.source || { x: 0, y: 0 };
   const lines = [];
+  // only corridors this job can use: not a blocked stair hall, and lined by at
+  // least one target room (a trunk into a corridor it cannot reach went round
+  // the outside of the building)
+  const ids = new Set((input.targets || []).map(String));
+  const tBoxes = (input.rooms || []).filter(r => r.polygon && r.polygon.length >= 3 && (ids.has(String(r.id)) || ids.has(String(r.no)))).map(r => boxOf(r.polygon));
+  const lined = (b) => {
+    if (!tBoxes.length) return true;
+    return tBoxes.some(t => {
+      const ox = Math.min(b.x1, t.x1) - Math.max(b.x0, t.x0), oy = Math.min(b.y1, t.y1) - Math.max(b.y0, t.y0);
+      return (ox > 1 && oy > -1.2) || (oy > 1 && ox > -1.2);
+    });
+  };
   for (const r of input.rooms || []) {
     if (!isCorr(r) || !r.polygon || r.polygon.length < 3) continue;
     const b = boxOf(r.polygon);
     if (Math.max(b.w, b.h) < 1.5) continue;
+    if ((input.blocked || []).some(poly => pointInPoly(b.cx, b.cy, poly))) continue;
+    if (!lined(b)) continue;
     if (b.w >= b.h) lines.push([[b.x0 + Math.min(0.45, b.w * 0.08), b.cy], [b.x1 - Math.min(0.45, b.w * 0.08), b.cy]]);
     else lines.push([[b.cx, b.y0 + Math.min(0.45, b.h * 0.08)], [b.cx, b.y1 - Math.min(0.45, b.h * 0.08)]]);
   }
@@ -1182,6 +1206,12 @@ export function routeTree(input, weightOverride) {
   const unreachable = [];
   const treeSegs = [];
   if (input.trunk && input.trunk.length >= 2) seedTrunk(g, input, tree, segments, treeSegs, srcFree, weights);
+  if (input.terminals && input.terminals.length && segments.length > 1) {
+    // one straight trunk run per leg: no stray joints for T-offs to snap onto
+    const merged = mergeCollinear(segments);
+    segments.length = 0; treeSegs.length = 0;
+    for (const s of merged) { segments.push(s); treeSegs.push(s); }
+  }
   const trunkSegs = segments.length;
   const targets = [];
   const why = {};
@@ -1211,7 +1241,86 @@ export function routeTree(input, weightOverride) {
     targets.push({ room: g.rooms[ri], ri, ...best, far: bd });
   }
   targets.sort((a, b) => b.far - a.far);
-  for (const t of targets) {
+  const combMode = !!(input.terminals && input.terminals.length);
+  const combSegs = [];
+  const trunkList = segments.slice(0, trunkSegs);
+  if (combMode) {
+    const groups = new Map();
+    for (const t of targets) {
+      if (t.tx == null) { t.tx = t.x; t.ty = t.y; }
+      if (!groups.has(t.ri)) groups.set(t.ri, []);
+      groups.get(t.ri).push(t);
+    }
+    const order = [...groups.values()].sort((a, b) => Math.max(...b.map(t => t.far)) - Math.max(...a.map(t => t.far)));
+    const laneSign = (+input.lane || 0) >= 0 ? 1 : -1;
+    g.avoid = (input.avoidPts || []).map(asPt).filter(Boolean);
+    g.joints = [];
+    for (const s of segments) g.joints.push(s.a, s.b);
+    for (const group of order) {
+      const ri = group[0].ri, room = group[0].room;
+      const c0 = g.cellAt(group[0].tx, group[0].ty);
+      const ax = frameAxes(c0 ? g.frame[g.idx(c0[0], c0[1])] : (g.dominants[0] || 0));
+      let comb = [], S = null, path = null;
+      if (group.length >= 2) {
+        let cx = 0, cy = 0;
+        for (const t of group) { cx += t.tx; cy += t.ty; }
+        cx /= group.length; cy /= group.length;
+        const tp = nearestTreePoint(cx, cy, trunkList.length ? trunkList : treeSegs, srcFree).point;
+        const built = buildComb(group, ax, [tp.x, tp.y], laneSign);
+        if (trunkList.length) {
+          for (const c of built.cands) {
+            if (!c.dir) continue;
+            const r = rayToTrunk(g, c.S, c.dir, trunkList, ri);
+            if (r) { path = [c.S, r.hit]; S = c.S; comb = c.segs(); break; }
+          }
+          if (!path) for (const c of built.cands) {
+            const p = feedPath(g, c.S, trunkList, ri, built.ax);
+            if (p) { path = p; S = c.S; comb = c.segs(); break; }
+          }
+        }
+        if (!path) { S = built.cands[0].S; comb = built.cands[0].segs(); }
+      } else {
+        S = [group[0].tx, group[0].ty];
+        path = trunkList.length ? feedPath(g, S, trunkList, ri, ax) : null;
+      }
+      if (path) {
+        for (let i = 0; i < path.length - 1; i++) {
+          const s = { a: path[i].slice(), b: path[i + 1].slice(), pen: 0 };
+          segments.push(s); treeSegs.push(s); rasterSeg(g, s.a, s.b, tree);
+          g.joints.push(s.a, s.b);
+        }
+      } else {
+        const c = g.cellAt(S[0], S[1]);
+        let start = c && !g.blocked[g.idx(c[0], c[1])] ? { ix: c[0], iy: c[1], x: S[0], y: S[1] } : null;
+        if (!start) start = nearestFree(g, S[0], S[1], 1.8);
+        let ok = false;
+        if (start) {
+          const hint = nearestTreePoint(start.x, start.y, treeSegs, srcFree);
+          const found = astar(g, start.x, start.y, start.ix, start.iy, (ix, iy) => tree.has(iy * g.W + ix), hint.point, ri, weights);
+          const pts = found ? reconstruct(found) : [];
+          if (pts.length >= 2) {
+            const end = pts[pts.length - 1];
+            orthoAttach(pts, nearestTreePoint(end.x, end.y, treeSegs, srcFree).point);
+            const sim = simplify(pts);
+            if (hypot(start.x - S[0], start.y - S[1]) > 0.02) {
+              const mid = [start.x, S[1]];
+              for (const s of [{ a: [S[0], S[1]], b: mid, pen: 0 }, { a: mid, b: [start.x, start.y], pen: 0 }]) if (hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]) > 0.01) segments.push(s);
+            }
+            for (const s of sim.segs) { segments.push(s); treeSegs.push(s); rasterSeg(g, s.a, s.b, tree); }
+            ok = true;
+          }
+        }
+        if (!ok) {
+          if (!unreachable.includes(room.id)) unreachable.push(room.id);
+          why[room.id] = why[room.id] || "no path past walls or blocked areas";
+          continue;
+        }
+      }
+      for (const s of comb) combSegs.push(s);
+      for (const t of group) terminals.push({ roomId: t.room.id, no: t.room.no, x: +(+t.tx).toFixed(3), y: +(+t.ty).toFixed(3) });
+    }
+  }
+  for (const t of (combMode ? [] : targets)) {
     const hint = nearestTreePoint(t.x, t.y, treeSegs, srcFree);
     const isGoal = (ix, iy) => tree.has(iy * g.W + ix);
     const found = astar(g, t.x, t.y, t.ix, t.iy, isGoal, hint.point, t.ri, weights);
@@ -1240,6 +1349,11 @@ export function routeTree(input, weightOverride) {
   if (input.trunk && input.trunk.length >= 2) clean = clean.filter(s => !farOutside(s, input.rooms || []));
   if (graphParts(clean, source).parts > 1) reattachLoose(g, clean, weights, source, input.blocked);
   clean = weldGraph(clean);
+  // the room combs are noded already: welding them would snap spines onto stubs
+  for (const s of combSegs) {
+    if (segHitsBlocked(s.a, s.b, input.blocked)) continue;
+    clean.push({ a: [+s.a[0].toFixed(3), +s.a[1].toFixed(3)], b: [+s.b[0].toFixed(3), +s.b[1].toFixed(3)], pen: 0 });
+  }
   const parted = graphParts(clean, source);
   clean = parted.keep;
   const kk = p => (+p[0]).toFixed(2) + "," + (+p[1]).toFixed(2);
@@ -1259,7 +1373,8 @@ export function routeTree(input, weightOverride) {
   // A trunk ends at its last branch: drop dead-end pieces that feed no
   // terminal (they ran into the other shaft's wing and doubled its trunk).
   clean = pruneDeadEnds(clean, keptTerms, srcFree, source);
-  const linked = keptTerms.length > 0 && parted.srcDist < 1.5 && keptTerms.length >= Math.ceil(Math.max(terminals.length, 1) * 0.6);
+  clean = orthoFix(clean, g, input);
+  const linked = keptTerms.length > 0 && parted.srcDist < 2.5 && keptTerms.length >= Math.ceil(Math.max(terminals.length, 1) * 0.6);
   const metrics = metricsOf(clean, keptTerms, source, g, input.preferred);
   return {
     segments: clean.map(s => ({ a: [+s.a[0].toFixed(3), +s.a[1].toFixed(3)], b: [+s.b[0].toFixed(3), +s.b[1].toFixed(3)] })),
@@ -1273,6 +1388,274 @@ export function routeTree(input, weightOverride) {
     trunkSegs,
     linked: !!linked
   };
+}
+
+
+// ---------------------------------------------------------------------------
+// P25: room-as-a-unit routing. A room's terminals of one system are joined by
+// one straight internal comb (spine along the terminal row, 90° stubs), and
+// the comb reaches the trunk through ONE perpendicular T-off. Rays are exact
+// geometry (not grid cells), so the result is strictly 0°/90°.
+function frameAxes(f) {
+  const c = Math.cos(f || 0), s = Math.sin(f || 0);
+  return { u: [c, s], v: [-s, c] };
+}
+function dot2(p, d) { return p[0] * d[0] + p[1] * d[1]; }
+function fromUV(a, b, ax) { return [ax.u[0] * a + ax.v[0] * b, ax.u[1] * a + ax.v[1] * b]; }
+
+// Straight run inside the own room / corridors only: no blocked cell, no
+// column, no unrelated room, at most a wall pair crossed.
+function clearRun(g, A, B, ri, maxWalls) {
+  const len = hypot(B[0] - A[0], B[1] - A[1]);
+  if (len < 1e-6) return true;
+  // keep clear of the other system's terminals (a ZUL run over an ABL grille)
+  for (const p of g.avoid || []) if (distPointSeg(p[0], p[1], A[0], A[1], B[0], B[1]) < 0.3) return false;
+  const n = Math.max(1, Math.ceil(len / 0.05));
+  for (let i = 0; i <= n; i++) {
+    const x = A[0] + (B[0] - A[0]) * i / n, y = A[1] + (B[1] - A[1]) * i / n;
+    const c = g.cellAt(x, y);
+    if (!c) return false;
+    const id = g.idx(c[0], c[1]);
+    if (g.blocked[id]) return false;
+    const r = g.roomOf[id];
+    if (r >= 0 && r !== ri && !g.roomCorr[r]) return false;
+  }
+  let walls = 0;
+  const pens = [];
+  for (const w of g.walls) {
+    const h = segHit(A, B, w.a, w.b);
+    if (!h) continue;
+    if (w.kind === "column") return false;
+    walls++;
+    if (walls > (maxWalls == null ? 3 : maxWalls)) return false;
+    pens.push([A[0] + (B[0] - A[0]) * h.t, A[1] + (B[1] - A[1]) * h.t]);
+  }
+  // wall clearance along the run (crossings excepted), as clearanceOk checks it
+  const m = Math.max(1, Math.ceil(len / 0.1));
+  for (let i = 0; i <= m; i++) {
+    const x = A[0] + (B[0] - A[0]) * i / m, y = A[1] + (B[1] - A[1]) * i / m;
+    if (pens.some(p => hypot(p[0] - x, p[1] - y) < 0.2)) continue;
+    for (const wi of g.nearWalls(x, y)) {
+      const w = g.walls[wi];
+      if (w.kind === "column") continue;
+      if (distPointSeg(x, y, w.a[0], w.a[1], w.b[0], w.b[1]) < 0.14) return false;
+    }
+  }
+  return true;
+}
+
+// First trunk segment hit by a ray from S along unit d (perpendicular hits only).
+function rayToTrunk(g, S, d, trunk, ri, maxLen) {
+  let best = null;
+  for (const s of trunk) {
+    const sx = s.b[0] - s.a[0], sy = s.b[1] - s.a[1];
+    const L = hypot(sx, sy);
+    if (L < 0.05) continue;
+    if (Math.abs((sx * d[0] + sy * d[1]) / L) > 0.03) continue;
+    const den = d[0] * sy - d[1] * sx;
+    if (Math.abs(den) < 1e-9) continue;
+    const t = ((s.a[0] - S[0]) * sy - (s.a[1] - S[1]) * sx) / den;
+    const u = ((s.a[0] - S[0]) * d[1] - (s.a[1] - S[1]) * d[0]) / den;
+    if (t < 0.12 || t > (maxLen || 14) || u < -1e-6 || u > 1 + 1e-6) continue;
+    if (!best || t < best.t) best = { t, hit: [S[0] + d[0] * t, S[1] + d[1] * t] };
+  }
+  if (!best) return null;
+  // a T-off right next to an existing joint would be welded onto it (skew)
+  for (const v of g.joints || []) {
+    const d = hypot(v[0] - best.hit[0], v[1] - best.hit[1]);
+    if (d > 0.005 && d < 0.2) return null;
+  }
+  if (!clearRun(g, S, best.hit, ri)) return null;
+  return best;
+}
+
+// Shortest clean way from S to the trunk: straight first, then one L inside
+// the room. Returns a point list S..hit or null.
+function feedPath(g, S, trunk, ri, ax, dirsPref) {
+  const dirs = dirsPref || [ax.u, ax.v, [-ax.u[0], -ax.u[1]], [-ax.v[0], -ax.v[1]]];
+  let best = null;
+  for (const d of dirs) {
+    const r = rayToTrunk(g, S, d, trunk, ri);
+    if (r && (!best || r.t < best.cost)) best = { cost: r.t, pts: [S, r.hit] };
+  }
+  if (best) return best.pts;
+  // the first metre at a terminal becomes a flexible connector; a corner
+  // inside it turns the flex diagonal, so short first legs cost extra and a
+  // straight metre then a side step (Z) is tried as well
+  const all = [ax.u, ax.v, [-ax.u[0], -ax.u[1]], [-ax.v[0], -ax.v[1]]];
+  const lFrom = (P0, lead, extra, d1) => {
+    for (let k = 0.3; k <= 4.01; k += 0.1) {
+      const P = [P0[0] + d1[0] * k, P0[1] + d1[1] * k];
+      const c = g.cellAt(P[0], P[1]);
+      if (!c || g.roomOf[g.idx(c[0], c[1])] !== ri || !clearRun(g, P0, P, ri, 0)) break;
+      for (const d2 of [[-d1[1], d1[0]], [d1[1], -d1[0]]]) {
+        if (lead && Math.abs(d2[0] * lead[0] + d2[1] * lead[1]) < 0.5) continue;
+        const r = rayToTrunk(g, P, d2, trunk, ri);
+        if (!r) continue;
+        const short = !lead && k < 1.0 ? 2.5 : 0;
+        const cost = extra + k + r.t + 1.2 + short;
+        if (!best || cost < best.cost) best = { cost, pts: lead ? [S, P0, P, r.hit] : [S, P, r.hit] };
+      }
+    }
+  };
+  for (const d1 of all) lFrom(S, null, 0, d1);
+  for (const d0 of all) {
+    const P0 = [S[0] + d0[0] * 1.05, S[1] + d0[1] * 1.05];
+    const c = g.cellAt(P0[0], P0[1]);
+    if (!c || g.roomOf[g.idx(c[0], c[1])] !== ri || !clearRun(g, S, P0, ri, 0)) continue;
+    for (const d1 of [[-d0[1], d0[0]], [d0[1], -d0[0]]]) lFrom(P0, d0, 1.05 + 1.2, d1);
+  }
+  return best ? best.pts : null;
+}
+
+function mergeCollinear(segs) {
+  const kk = p => (+p[0]).toFixed(3) + "," + (+p[1]).toFixed(3);
+  let out = segs.map(s => ({ a: s.a.slice(), b: s.b.slice(), pen: s.pen || 0 }));
+  for (let pass = 0; pass < 200; pass++) {
+    const deg = new Map();
+    for (const s of out) for (const p of [s.a, s.b]) deg.set(kk(p), (deg.get(kk(p)) || 0) + 1);
+    let done = false;
+    for (let i = 0; i < out.length && !done; i++) for (let j = i + 1; j < out.length && !done; j++) {
+      const A = out[i], B = out[j];
+      let shared = null, ea = null, eb = null;
+      if (kk(A.b) === kk(B.a)) { shared = A.b; ea = A.a; eb = B.b; }
+      else if (kk(A.a) === kk(B.b)) { shared = A.a; ea = A.b; eb = B.a; }
+      else if (kk(A.a) === kk(B.a)) { shared = A.a; ea = A.b; eb = B.b; }
+      else if (kk(A.b) === kk(B.b)) { shared = A.b; ea = A.a; eb = B.a; }
+      if (!shared || deg.get(kk(shared)) !== 2) continue;
+      const ux = shared[0] - ea[0], uy = shared[1] - ea[1], vx = eb[0] - shared[0], vy = eb[1] - shared[1];
+      const lu = hypot(ux, uy), lv = hypot(vx, vy);
+      if (lu < 1e-6 || lv < 1e-6) continue;
+      if (Math.abs(ux * vy - uy * vx) / (lu * lv) > 0.002 || ux * vx + uy * vy <= 0) continue;
+      out[i] = { a: ea, b: eb, pen: A.pen || B.pen };
+      out.splice(j, 1);
+      done = true;
+    }
+    if (!done) break;
+  }
+  return out;
+}
+
+// Last pass: a skewed piece left by the path search or the weld becomes a
+// clean 90° L (corner on the side that stays inside the rooms and clear).
+function orthoFix(segs, g, input) {
+  const f = (g.dominants && g.dominants[0]) || 0;
+  const ax = frameAxes(f);
+  const out = [];
+  for (const s of segs) {
+    const da = dot2(s.b, ax.u) - dot2(s.a, ax.u), db = dot2(s.b, ax.v) - dot2(s.a, ax.v);
+    if (Math.abs(da) <= 0.004 || Math.abs(db) <= 0.004) { out.push(s); continue; }
+    const c1 = fromUV(dot2(s.b, ax.u), dot2(s.a, ax.v), ax), c2 = fromUV(dot2(s.a, ax.u), dot2(s.b, ax.v), ax);
+    const ok = c => insideAny(input.rooms || [], c[0], c[1]) && !segHitsBlocked(s.a, c, input.blocked) && !segHitsBlocked(c, s.b, input.blocked);
+    const c = ok(c1) ? c1 : (ok(c2) ? c2 : c1);
+    const r3 = p => [+p[0].toFixed(3), +p[1].toFixed(3)];
+    out.push({ a: s.a, b: r3(c), pen: s.pen || 0 }, { a: r3(c), b: s.b, pen: 0 });
+  }
+  return out;
+}
+
+function outsideLen(result, rooms) {
+  let L = 0;
+  for (const s of result.segments) {
+    const len = hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]);
+    const n = Math.max(1, Math.ceil(len / 0.25));
+    for (let i = 0; i < n; i++) {
+      const x = s.a[0] + (s.b[0] - s.a[0]) * (i + 0.5) / n, y = s.a[1] + (s.b[1] - s.a[1]) * (i + 0.5) / n;
+      if (insideAny(rooms, x, y)) continue;
+      let near = false;
+      for (const r of rooms) { const P = r.polygon || []; for (let k = 0; k < P.length && !near; k++) { const q = P[(k + 1) % P.length]; if (distPointSeg(x, y, P[k][0], P[k][1], q[0], q[1]) < 0.45) near = true; } if (near) break; }
+      if (!near) L += len / n;
+    }
+  }
+  return L;
+}
+
+function rowsOf(list, key, tol) {
+  const s = list.slice().sort((a, b) => a[key] - b[key]);
+  const rows = [];
+  for (const p of s) {
+    const r = rows[rows.length - 1];
+    if (r && Math.abs(p[key] - r.ref) <= tol) { r.items.push(p); r.ref = r.items.reduce((m, q) => m + q[key], 0) / r.items.length; }
+    else rows.push({ ref: p[key], items: [p] });
+  }
+  return rows;
+}
+
+// Internal comb for >= 2 terminals of one room. Returns { segs, feedStarts }:
+// segs are the comb (already noded), feedStarts candidate points on the comb
+// (best first) with the ray direction to try from each.
+function buildComb(group, ax0, towards, laneSign) {
+  let ax = ax0;
+  const P0 = group.map(t => [t.tx, t.ty]);
+  const spread = (axis) => { const v = P0.map(p => dot2(p, axis)); return Math.max(...v) - Math.min(...v); };
+  if (spread(ax.v) > spread(ax.u) + 1e-6) ax = { u: ax0.v, v: [-ax0.u[0], -ax0.u[1]] };
+  const pts = group.map(t => ({ t, a: dot2([t.tx, t.ty], ax.u), b: dot2([t.tx, t.ty], ax.v) }));
+  const rows = rowsOf(pts, "b", 0.35);
+  for (const r of rows) {
+    const same = r.items.every(p => Math.abs(p.b - r.items[0].b) < 0.02);
+    r.b = same ? r.items[0].b : r.items.slice().sort((p, q) => p.b - q.b)[r.items.length >> 1].b;
+    r.items.sort((p, q) => p.a - q.a);
+    r.a0 = r.items[0].a; r.a1 = r.items[r.items.length - 1].a;
+  }
+  const minA = Math.min(...rows.map(r => r.a0)), maxA = Math.max(...rows.map(r => r.a1));
+  const tA = dot2(towards, ax.u), tB = dot2(towards, ax.v);
+  const midB = (rows[0].b + rows[rows.length - 1].b) / 2;
+  const lateral = (tA >= minA - 0.3 && tA <= maxA + 0.3) || Math.abs(tB - midB) > Math.max(minA - tA, tA - maxA);
+  const cands = [];
+  if (lateral) {
+    const dirB = tB >= midB ? 1 : -1;
+    const near = dirB > 0 ? rows[rows.length - 1] : rows[0];
+    const allA = pts.map(p => p.a).sort((p, q) => p - q);
+    const centre = (minA + maxA) / 2;
+    let base = centre;
+    if (allA.length >= 2) {
+      let bd = Infinity;
+      for (let i = 0; i < allA.length - 1; i++) {
+        const m = (allA[i] + allA[i + 1]) / 2;
+        if (allA[i + 1] - allA[i] < 0.3) continue;
+        const d = Math.abs(m - centre);
+        if (d < bd) { bd = d; base = m; }
+      }
+    }
+    // ZUL feeds stay on one side of the room centre, ABL on the other, so the
+    // two T-offs of a room never share a line
+    const tries = [0.35, 0.55, 0.75, 0.2, 1.0, 1.3, 1.7, 2.2, 2.8, 3.4, 0, -0.35, -0.7, -1.05, -1.4, -2, -2.6];
+    for (const off of tries) {
+      const a = base + laneSign * off;
+      if (a < minA - 0.01 || a > maxA + 0.01) continue;
+      if (pts.some(p => Math.abs(p.a - a) < 0.2) && rows.length === 1 && Math.abs(off) > 0) continue;
+      cands.push({ a, b: near.b, dir: [ax.v[0] * dirB, ax.v[1] * dirB] });
+    }
+  } else {
+    const dirA = tA >= (minA + maxA) / 2 ? 1 : -1;
+    const endA = dirA > 0 ? maxA : minA;
+    const byNear = rows.slice().sort((p, q) => Math.abs(p.b - tB) - Math.abs(q.b - tB));
+    for (const r of byNear) cands.push({ a: endA, b: r.b, dir: [ax.u[0] * dirA, ax.u[1] * dirA] });
+  }
+  if (!cands.length) cands.push({ a: (minA + maxA) / 2, b: rows[0].b, dir: null });
+  function combFor(c) {
+    const segs = [];
+    const push = (pa, pb) => {
+      const A = fromUV(pa[0], pa[1], ax), B = fromUV(pb[0], pb[1], ax);
+      if (hypot(B[0] - A[0], B[1] - A[1]) > 0.02) segs.push({ a: A, b: B, pen: 0 });
+    };
+    const multi = rows.length > 1;
+    for (const r of rows) {
+      const cuts = new Set(r.items.map(p => +p.a.toFixed(4)));
+      const lo = Math.min(r.a0, multi ? c.a : r.a0), hi = Math.max(r.a1, multi ? c.a : r.a1);
+      cuts.add(+lo.toFixed(4)); cuts.add(+hi.toFixed(4));
+      if (c.a >= lo - 1e-6 && c.a <= hi + 1e-6) cuts.add(+c.a.toFixed(4));
+      const list = [...cuts].sort((p, q) => p - q);
+      for (let i = 0; i < list.length - 1; i++) push([list[i], r.b], [list[i + 1], r.b]);
+      for (const p of r.items) if (Math.abs(p.b - r.b) > 0.02) push([p.a, r.b], [p.a, p.b]);
+    }
+    if (multi) {
+      const bs = rows.map(r => r.b).sort((p, q) => p - q);
+      for (let i = 0; i < bs.length - 1; i++) push([c.a, bs[i]], [c.a, bs[i + 1]]);
+    }
+    return segs;
+  }
+  return { ax, cands: cands.map(c => ({ S: fromUV(c.a, c.b, ax), dir: c.dir, segs: () => combFor(c) })) };
 }
 
 function pruneDeadEnds(segs, terms, srcFree, source) {
@@ -1355,21 +1738,26 @@ function orthogonalEnough(result, tolDeg) {
   return true;
 }
 
-// ZUL and ABL share corridors: give each its own lane so the two trunks run
-// side by side instead of on top of each other.
+// ZUL and ABL share corridors: each gets its own lane on a fixed side (ZUL
+// -x/-y, ABL +x/+y, whatever the run direction), so the two trunks run as a
+// parallel pair with constant spacing and never on top of each other.
 function laneShift(pts, lane, rooms) {
   if (!pts || !lane) return pts;
+  const axisOf = (a, b) => {
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    if (hypot(dx, dy) < 1e-6) return null;
+    return Math.abs(dx) >= Math.abs(dy) ? "h" : "v";
+  };
   const out = [];
   for (let i = 0; i < pts.length; i++) {
-    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
-    let dx = b[0] - a[0], dy = b[1] - a[1];
-    const l = hypot(dx, dy);
-    if (l < 1e-6) { out.push(pts[i]); continue; }
-    dx /= l; dy /= l;
-    // snap the normal to the dominant axis so the lane stays orthogonal
-    let nx = -dy, ny = dx;
-    if (Math.abs(nx) > Math.abs(ny)) { nx = Math.sign(nx); ny = 0; } else { ny = Math.sign(ny) || 1; nx = 0; }
-    const q = [pts[i][0] + nx * lane, pts[i][1] + ny * lane];
+    const near = new Set();
+    if (i > 0) near.add(axisOf(pts[i - 1], pts[i]));
+    if (i < pts.length - 1) near.add(axisOf(pts[i], pts[i + 1]));
+    let ox = 0, oy = 0;
+    if (near.has("h")) oy = lane;
+    if (near.has("v")) ox = lane;
+    let q = [pts[i][0] + ox, pts[i][1] + oy];
+    if (!insideAny(rooms, q[0], q[1])) q = [pts[i][0] + ox * 0.5, pts[i][1] + oy * 0.5];
     out.push(insideAny(rooms, q[0], q[1]) ? q : pts[i]);
   }
   return out;
@@ -1396,16 +1784,20 @@ export function routeVariants(input) {
   if (input.lane) for (const sk of skeletons) if (!/^drawn/.test(sk.id)) sk.pts = laneShift(sk.pts, +input.lane, input.rooms || []);
   const made = [];
   const soft = [];
+  const dropped = input.__dropped || null;
   function take(sk, result, clearance) {
-    if (!result || !(result.segments || []).length || !(result.terminals || []).length) return;
-    if (result.linked === false) return;
-    if (!(result.trunkSegs > 0) && sk.id !== "direct") return;
+    const drop = (why) => { if (dropped) dropped.push(sk.label + ": " + why); };
+    if (!result || !(result.segments || []).length || !(result.terminals || []).length) return drop("empty");
+    if (result.linked === false) return drop("not linked");
+    if (!(result.trunkSegs > 0) && sk.id !== "direct") return drop("no trunk");
     const want = (input.targets || []).length;
-    if (want >= 4 && result.terminals.length < Math.ceil(want * 0.55)) return;
+    if (want >= 4 && result.terminals.length < Math.ceil(want * 0.55)) return drop("too few terminals");
     if (!rules || rules.ortho !== false) {
-      if (!mostlyOrtho(result, rules ? rules.orthoTol : null)) return;
+      if (!mostlyOrtho(result, rules ? rules.orthoTol : null)) return drop("not orthogonal");
     }
-    if ((!rules || rules.keepOn !== false) && (input.blocked || []).length && result.segments.some(s => segHitsBlocked(s.a, s.b, input.blocked))) return;
+    if ((!rules || rules.keepOn !== false) && (input.blocked || []).length && result.segments.some(s => segHitsBlocked(s.a, s.b, input.blocked))) return drop("crosses a blocked area");
+    // a trunk never leaves the building envelope
+    if (outsideLen(result, input.rooms || []) > 2) return drop("runs outside the building");
     const badges = [];
     if (rules && rules.bendOn !== false && isFinite(+rules.bendMax) && result.metrics.bends > +rules.bendMax) badges.push(rules.bendName || "Bends per branch");
     const raw = rawScore(result.metrics, base);
@@ -1450,6 +1842,12 @@ export function routeVariants(input) {
     if (diverse.some(d => !different(d, v))) continue;
     diverse.push(v);
     if (diverse.length >= 3) break;
+  }
+  // the corridor trunk is the standard layout: always offer it when valid
+  const corrVar = merged.find(v => v.id === "corridor");
+  if (corrVar && !diverse.includes(corrVar)) {
+    if (diverse.length >= 3) diverse.pop();
+    diverse.push(corrVar);
   }
   const centralVar = merged.find(v => v.id === "central");
   if (centralVar && !diverse.some(v => v.id === "central")) {
@@ -1566,7 +1964,8 @@ function clearanceOk(result, input, clearM) {
   const pens = [];
   for (const s of result.segments) {
     for (const w of walls) {
-      const hit = segHit(s.a, s.b, w.a, w.b);
+      // a joint that sits on the wall face is a penetration too
+      const hit = segHitIncl(s.a, s.b, w.a, w.b);
       if (hit) {
         const dx = s.b[0] - s.a[0], dy = s.b[1] - s.a[1];
         pens.push([s.a[0] + hit.t * dx, s.a[1] + hit.t * dy]);
