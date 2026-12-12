@@ -872,9 +872,12 @@ function seedTrunk(g, input, tree, segments, treeSegs, srcFree, weights) {
     pts.push(q);
   }
   if (pts.length < 2) return;
+  // Outside the rooms is never cheap for a trunk: that is how trunks ended up
+  // running outside the building footprint.
+  const outside = Math.max(weights.otherPerM, weights.roomPerM) * 2;
   const w = input.trunkMode === "along"
-    ? { ...weights, roomPerM: weights.corridorPerM, otherPerM: weights.corridorPerM * 1.6, targetPerM: weights.corridorPerM }
-    : weights;
+    ? { ...weights, roomPerM: weights.corridorPerM, otherPerM: outside, targetPerM: weights.corridorPerM }
+    : { ...weights, otherPerM: outside };
   let bestI = 0, bd = Infinity;
   for (let i = 0; i < pts.length; i++) {
     const d = hypot(pts[i][0] - srcFree.x, pts[i][1] - srcFree.y);
@@ -924,7 +927,7 @@ function collectTargets(g, input, source, targets, unreachable) {
     const room = g.rooms[ri];
     if (isCorr(room) || SKIP_ROOM.test(`${room.use || ""} ${room.name || ""} ${room.category || ""}`)) continue;
     const hits = terms.filter(t => String(t.roomId) === String(room.id) || String(t.roomId) === String(room.no) || String(t.no) === String(room.no) || String(t.no) === String(room.id));
-    const pushFail = () => { if (!failed.has(room.id)) { failed.add(room.id); unreachable.push(room.id); } };
+    const pushFail = () => { if (!failed.has(room.id)) { failed.add(room.id); unreachable.push(room.id); if (input.__why) input.__why[room.id] = "no free spot in the room"; } };
     if (hits.length) {
       for (const t of hits) {
         const key = (+t.x).toFixed(2) + "," + (+t.y).toFixed(2);
@@ -1181,6 +1184,8 @@ export function routeTree(input, weightOverride) {
   if (input.trunk && input.trunk.length >= 2) seedTrunk(g, input, tree, segments, treeSegs, srcFree, weights);
   const trunkSegs = segments.length;
   const targets = [];
+  const why = {};
+  input.__why = why;
   const branched = (input.trunk && input.trunk.length >= 2) || (input.terminals && input.terminals.length);
   if (branched) collectTargets(g, input, source, targets, unreachable);
   else for (const id of input.targets || []) {
@@ -1210,9 +1215,9 @@ export function routeTree(input, weightOverride) {
     const hint = nearestTreePoint(t.x, t.y, treeSegs, srcFree);
     const isGoal = (ix, iy) => tree.has(iy * g.W + ix);
     const found = astar(g, t.x, t.y, t.ix, t.iy, isGoal, hint.point, t.ri, weights);
-    if (!found) { unreachable.push(t.room.id); continue; }
+    if (!found) { unreachable.push(t.room.id); why[t.room.id] = why[t.room.id] || "no path past walls or blocked areas"; continue; }
     const pts = reconstruct(found);
-    if (pts.length < 2) { unreachable.push(t.room.id); continue; }
+    if (pts.length < 2) { unreachable.push(t.room.id); why[t.room.id] = why[t.room.id] || "no path past walls or blocked areas"; continue; }
     const end = pts[pts.length - 1];
     const join = nearestTreePoint(end.x, end.y, treeSegs, srcFree);
     orthoAttach(pts, join.point);
@@ -1248,8 +1253,9 @@ export function routeTree(input, weightOverride) {
       if (hypot(+xy[0] - t.x, +xy[1] - t.y) < 0.55) { near = true; break; }
     }
     if (near) keptTerms.push(t);
-    else if (t.roomId && !unreachable.includes(t.roomId)) unreachable.push(t.roomId);
+    else if (t.roomId && !unreachable.includes(t.roomId)) { unreachable.push(t.roomId); why[t.roomId] = "branch crossed a blocked area and was dropped"; }
   }
+  delete input.__why;
   const linked = keptTerms.length > 0 && parted.srcDist < 1.5 && keptTerms.length >= Math.ceil(Math.max(terminals.length, 1) * 0.6);
   const metrics = metricsOf(clean, keptTerms, source, g, input.preferred);
   return {
@@ -1257,6 +1263,7 @@ export function routeTree(input, weightOverride) {
     tees,
     terminals: keptTerms,
     unreachable,
+    why,
     metrics: { lengthM: metrics.lengthM, bends: metrics.bends, penetrations: metrics.penetrations, access: metrics.access, preferred: metrics.preferred, criticalM: metrics.criticalM },
     _penPts: metrics.penPts,
     _dominants: g.dominants,
@@ -1324,6 +1331,26 @@ function orthogonalEnough(result, tolDeg) {
   return true;
 }
 
+// ZUL and ABL share corridors: give each its own lane so the two trunks run
+// side by side instead of on top of each other.
+function laneShift(pts, lane, rooms) {
+  if (!pts || !lane) return pts;
+  const out = [];
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
+    let dx = b[0] - a[0], dy = b[1] - a[1];
+    const l = hypot(dx, dy);
+    if (l < 1e-6) { out.push(pts[i]); continue; }
+    dx /= l; dy /= l;
+    // snap the normal to the dominant axis so the lane stays orthogonal
+    let nx = -dy, ny = dx;
+    if (Math.abs(nx) > Math.abs(ny)) { nx = Math.sign(nx); ny = 0; } else { ny = Math.sign(ny) || 1; nx = 0; }
+    const q = [pts[i][0] + nx * lane, pts[i][1] + ny * lane];
+    out.push(insideAny(rooms, q[0], q[1]) ? q : pts[i]);
+  }
+  return out;
+}
+
 export function routeVariants(input) {
   const base = { ...DEFAULT_WEIGHTS, ...(input.weights || {}) };
   const rules = input.rules || null;
@@ -1342,6 +1369,7 @@ export function routeVariants(input) {
   drawn.slice(0, 2).forEach((pts, i) => skeletons.push({ id: "drawn" + (i || ""), label: "Drawn main", pts, mode: "along" }));
   const central = centralSource(input);
   if (central && corr) skeletons.push({ id: "central", label: "Central riser", pts: corridorPolyline({ ...input, source: central }) || corr, mode: "corridor", source: central });
+  if (input.lane) for (const sk of skeletons) if (!/^drawn/.test(sk.id)) sk.pts = laneShift(sk.pts, +input.lane, input.rooms || []);
   const made = [];
   const soft = [];
   function take(sk, result, clearance) {
