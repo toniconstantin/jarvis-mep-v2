@@ -557,7 +557,17 @@
     return " " + bits.join(" · ") + " m³/h.";
   }
   const FLEX_M = 1;
-  const FLEX_DN = [100, 125, 160, 200, 250, 315];
+  const FLEX_DN = [100, 125, 160, 200, 250, 315, 355, 400];
+  // P26: a flex connection is never smaller than the terminal's spigot
+  function spigotDn(term) {
+    try {
+      const L = window.JarvisLib, c = term && term.productId && L && L.get(term.productId);
+      const sp = c && L.spigotMm(c);
+      if (!(sp > 0)) return 0;
+      for (const s of FLEX_DN) if (s + 2 >= sp) return s;
+      return FLEX_DN[FLEX_DN.length - 1];
+    } catch (e) { return 0; }
+  }
   function flexDn(q) {
     const v = Math.max(2, velocity());
     const area = Math.max(40, +q || 0) / 3600 / v;
@@ -687,7 +697,7 @@
         }
         if (!chain.length) continue;
         const q = knownFlow(st, chain[0], term) || knownFlow(st, chain[chain.length - 1], term);
-        const dn = flexDn(q || 80);
+        const dn = Math.max(flexDn(q || 80), spigotDn(term));
         if (flexReady(b, tid, chain, dn)) continue;
         const total = chain.reduce((n, seg) => n + segLen(b, seg), 0);
         if (chain.length === 1 && total <= FLEX_M + 0.05) {
