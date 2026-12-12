@@ -1,4 +1,4 @@
-import { routeTree, routeVariants, runSelfTest, DEFAULT_WEIGHTS } from "./routeCore.js?v=7";
+import { routeTree, routeVariants, runSelfTest, DEFAULT_WEIGHTS } from "./routeCore.js?v=8";
 import { fromProject } from "./fromProject.js";
 
 window.JarvisRoute = { routeTree, routeVariants, runSelfTest, fromProject, DEFAULT_WEIGHTS };

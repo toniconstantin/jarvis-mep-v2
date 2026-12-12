@@ -471,6 +471,12 @@
       projBlob = function () { var o = ob(); try { o.inlineComponents = all(); } catch (e) {} return o; };
       projBlob._chain = 1; projBlob._lib = ob._lib;
     }
+    // Ctrl+S / Save serialises through Vw(); an older file without the list rebuilds on open
+    if (typeof Vw === "function" && !Vw._chain) {
+      var ov = Vw;
+      Vw = function () { var o = ov.apply(this, arguments); try { if (o && typeof o === "object") o.inlineComponents = all(); } catch (e) {} return o; };
+      Vw._chain = 1;
+    }
     if (typeof xI === "function" && !xI._chain) {
       var ox = xI;
       xI = function () {

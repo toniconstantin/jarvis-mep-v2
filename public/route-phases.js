@@ -652,6 +652,40 @@
     return changed;
   }
   let flexStores = null;
+  // P26: a closed loop (two parallel joins between the same branch and trunk)
+  // is broken at its shortest joint-to-joint link; stubs left behind go too.
+  function applyLoops() {
+    const p = project();
+    if (!p || !p.storeys) return false;
+    let changed = false;
+    for (const st in p.storeys) {
+      if (flexStores && !flexStores.has(st)) continue;
+      const b = p.storeys[st];
+      if (!b || !b.nodes || !b.segs) continue;
+      const par = {};
+      const find = (k) => { if (!(k in par)) par[k] = k; while (par[k] !== k) { par[k] = par[par[k]]; k = par[k]; } return k; };
+      const list = Object.values(b.segs).filter(s => s && b.nodes[s.a] && b.nodes[s.b]).sort((x, y) => segLen(b, y) - segLen(b, x));
+      const cut = [];
+      for (const s of list) {
+        const ra = find(s.a), rb = find(s.b);
+        if (ra !== rb) { par[rb] = ra; continue; }
+        if (b.nodes[s.a].kind === "joint" && b.nodes[s.b].kind === "joint") cut.push(s);
+      }
+      for (const s of cut) {
+        delete b.segs[s.id];
+        changed = true;
+        let stack = [s.a, s.b];
+        while (stack.length) {
+          const id = stack.pop(), nd = b.nodes[id];
+          if (!nd || nd.kind !== "joint") continue;
+          const l = linksOf(b, id);
+          if (l.length === 0) { delete b.nodes[id]; continue; }
+          if (l.length === 1) { delete b.segs[l[0].id]; delete b.nodes[id]; stack.push(l[0].a === id ? l[0].b : l[0].a); }
+        }
+      }
+    }
+    return changed;
+  }
   let geoSnap = null;
   let pendingResize = [];
   function flexReady(b, tid, chain, dn) {
@@ -1574,6 +1608,7 @@
     flexStores = diff.stores;
     let changed = false;
     try { syncAhuVolumes(); } catch (e) { /* volumes */ }
+    try { if (applyLoops()) changed = true; } catch (e) { /* loops */ }
     try { if (applyFlex()) changed = true; } catch (e) { /* flex on the next pass */ }
     try { if (window.__rrConform && window.__rrConform()) changed = true; } catch (e) { /* rules */ }
     try { if (applyRuleSize(diff.stores, diff.segs)) changed = true; } catch (e) { /* section */ }
@@ -1596,6 +1631,7 @@
         if (!diff.stores.size) break;
         flexStores = diff.stores;
         let changed = false;
+        try { if (applyLoops()) changed = true; } catch (e) { /* loops */ }
         try { if (applyFlex()) changed = true; } catch (e) { /* flex */ }
         try { if (window.__rrConform && window.__rrConform()) changed = true; } catch (e) { /* rules */ }
         try { if (applyRuleSize(diff.stores, diff.segs)) changed = true; } catch (e) { /* section */ }
