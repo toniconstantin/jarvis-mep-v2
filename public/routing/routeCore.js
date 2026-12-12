@@ -1024,10 +1024,20 @@ function corridorPolyline(input) {
       return (ox > 1 && oy > -1.2) || (oy > 1 && ox > -1.2);
     });
   };
+  // P26: the job's own wing. With two shafts (zone split) a corridor whose
+  // axis lies outside the target rooms' extent (a central foyer between the
+  // wings) is not this job's trunk: each shaft drops into its own wing.
+  let T = null;
+  for (const t of tBoxes) T = T ? { x0: Math.min(T.x0, t.x0), y0: Math.min(T.y0, t.y0), x1: Math.max(T.x1, t.x1), y1: Math.max(T.y1, t.y1) } : { x0: t.x0, y0: t.y0, x1: t.x1, y1: t.y1 };
+  const ownWing = (b) => {
+    if (!T) return true;
+    return b.w >= b.h ? (b.cy >= T.y0 - 0.3 && b.cy <= T.y1 + 0.3) : (b.cx >= T.x0 - 0.3 && b.cx <= T.x1 + 0.3);
+  };
   for (const r of input.rooms || []) {
     if (!isCorr(r) || !r.polygon || r.polygon.length < 3) continue;
     const b = boxOf(r.polygon);
     if (Math.max(b.w, b.h) < 1.5) continue;
+    if (!ownWing(b)) continue;
     if ((input.blocked || []).some(poly => pointInPoly(b.cx, b.cy, poly))) continue;
     if (!lined(b)) continue;
     if (b.w >= b.h) lines.push([[b.x0 + Math.min(0.45, b.w * 0.08), b.cy], [b.x1 - Math.min(0.45, b.w * 0.08), b.cy]]);
