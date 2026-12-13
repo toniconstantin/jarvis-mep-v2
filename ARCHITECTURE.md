@@ -69,3 +69,22 @@
 - air quantities → `app-air-shaft`, `app-air-calc`
 - terminals/AHU → `app-terminals-ahu`
 - shafts → `app-air-shaft`
+
+
+## Server API and tests
+
+| Path | Owns |
+|---|---|
+| src/routes/api/jarvis.ts | `/api/jarvis` route (thin): GET status, POST → guard |
+| src/lib/jarvis-guard.server.ts | auth token / local-dev policy, same-origin check, sliding-window rate limit, body validation, upstream call, error sanitising |
+| tests/helpers/app-extract.mjs | loads `md`, `gd`, `TC`, `kC`, `Ml` from `public/js/02-vendor-fns-2.js` into Node |
+| tests/fixtures/KIT-AC20-variant-C.json | KIT AC20 Institute project (Variant C, 2 shafts, roof AHU, inline chain) |
+| tests/*.test.mjs | API security, MEP flow oracle / KIT invariants, router core |
+| ci/github-actions-ci.yml | GitHub Actions CI (push / PR to `main`: `npm ci`, typecheck, build, `npm test`); copy to `.github/workflows/ci.yml` to activate |
+
+## Roadmap pointers
+
+- Phase 1 (now): API security, MEP regression tests + CI, repo hygiene.
+- Phase 2: fan duty point / SFP, in-app IFC import/export + PDF/DWG underlay, KIT AC20 routing/physics (crossings, Flur 117, ζ / ρ).
+- Phase 3: modularise `public/js/01..22` into ES modules, remove unused scaffold, the `document.write` loader, globals and monkeypatches.
+- Later (intentionally deferred): EN 12831, VDI 2078, VDI 2081, balancing, GAEB / DIN 276, BCF, other Gewerke.
