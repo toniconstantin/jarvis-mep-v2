@@ -95,11 +95,13 @@
   }
   function baseFlow(room) {
     if (quietRoom(room)) return { qSup: 0, qEta: 0 };
-    const spec = +rules().officeSpecific;
-    if (!(spec > 0)) return { qSup: 0, qEta: 0 };
-    const q = (room.area || 0) * spec;
-    if (room.needs === "extract") return { qSup: 0, qEta: q };
-    if (room.needs === "supply" || room.needs === "both") return { qSup: q, qEta: room.needs === "both" ? q : 0 };
+    // Air quantities come only from the room-category rules (no default area rate).
+    try {
+      if (typeof etBase === "function" && typeof z === "function") {
+        const b = etBase(room.st, room, z());
+        return { qSup: +b.qSup || 0, qEta: +b.qEta || 0 };
+      }
+    } catch (e) {}
     return { qSup: 0, qEta: 0 };
   }
   function roomBand(room) {

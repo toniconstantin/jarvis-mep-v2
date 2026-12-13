@@ -462,7 +462,7 @@ function riserLocalQRaw(st,riserId){
       if(no&&roomById[no])return roomById[no];
       return null;
     }
-    var spec=3.3;
+    var spec=0;
     try{if(ce.settings&&ce.settings.specFlow>0)spec=+ce.settings.specFlow}catch(e){}
     var rq=null;
     try{if(typeof z_==="function")rq=z_(st)}catch(e){rq=null}
