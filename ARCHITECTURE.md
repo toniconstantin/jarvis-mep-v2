@@ -53,6 +53,8 @@
 | public/ifc/importCore.js, worker.js | 4 KB | IFC import pipeline in a module worker (main-thread fallback) | `runImport` |
 | public/ifc/ifcExtract.js | 10 KB | web-ifc model → extract (units, storeys, psets, XY footprints) | `extractIfc` |
 | public/ifc/ifcMap.js | 18 KB | extract → jarvis-building/1, same rules as scripts/ifc2jarvis.py; IFC-* findings | `mapIfcToBuilding` |
+| public/ifc-export.js | 14 KB | IFC export UI + model builder: File ▾ / Export IFC…, Jarvis tool `export_ifc`; reads the solved network (Us), storeys, risers, AHU, inline chain | `JarvisIfcExport` |
+| public/ifc/ifcExport.js | 14 KB | pure IFC4 STEP writer: IfcDuctSegment / DuctFitting / AirTerminal / AHU + fans, ZUL/ABL IfcDistributionSystem, ports + IfcRelConnectsPorts, storey placement, Jarvis_Ventilation psets (tested in `tests/ifc-export.test.mjs`) | `buildIfc` |
 | public/ifc/geom2d.js | 12 KB | 2D union/difference (polygon-clipping), simplify, min rect, buffers | `footprintOfTris` |
 | public/vendor/web-ifc/ | 7.8 MB | web-ifc 0.0.81 JS + WASM (MPL-2.0), vendored for offline use | — |
 | public/vendor/polygon-clipping/ | 90 KB | polygon-clipping 0.15.7 (MIT) as an ES module | — |
