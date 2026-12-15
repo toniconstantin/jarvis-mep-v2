@@ -86,6 +86,7 @@ function p05eSyncAliases(){
     if(sz.maxW!=null)st.maxW=+sz.maxW;
     if(sz.zetaBend!=null)st.zetaBend=+sz.zetaBend;
     if(sz.zetaTee!=null)st.zetaTee=+sz.zetaTee;
+    if(sz.airTempSup!=null)st.airTempSup=+sz.airTempSup;if(sz.airTempEta!=null)st.airTempEta=+sz.airTempEta;if(sz.altitudeM!=null)st.altitudeM=+sz.altitudeM;
     if(sz.zetaStraight!=null)st.zetaStraight=+sz.zetaStraight;else if(st.zetaStraight==null)st.zetaStraight=.15;
     if(sz.zetaBranch!=null)st.zetaBranch=+sz.zetaBranch;else if(st.zetaBranch==null)st.zetaBranch=st.zetaTee!=null?+st.zetaTee:.6;
     if(sz.zetaTrans!=null)st.zetaTrans=+sz.zetaTrans;else if(st.zetaTrans==null)st.zetaTrans=.1;

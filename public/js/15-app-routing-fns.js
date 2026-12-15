@@ -203,6 +203,7 @@ function rsPathDp(segments,terminals,source,sys){
   let zBr=st.zetaBranch!=null?+st.zetaBranch:(st.zetaTee!=null?+st.zetaTee:.6);
   let zTr=st.zetaTrans!=null?+st.zetaTrans:.1;
   function dyn(v){return typeof wl==="function"?wl(v):.6*v*v}
+  let sysE=(typeof sk!=="undefined"&&sk&&sk.sys)||"SUP";
   let worst=0;
   for(let t of terms){
     let dp=0,n=t.node,guard=0;
@@ -215,11 +216,16 @@ function rsPathDp(segments,terminals,source,sys){
         let e2=parent.get(up.k);
         if(e2&&e2.sz){
           let ang=rsEdgeAng(e,e2,up),deg=up.e.length;
+          let defl=Math.PI-ang;
+          let pf=rsPf(sysE,deg>=3?"tee":(deg===2&&defl>.35?"bend":null),defl*180/Math.PI,ang>2.6,Object.assign({Q:e.Q},e.sz),Object.assign({Q:e2.Q},e2.sz));
+          if(pf!=null)dp+=pf;
+          else{
           if(deg>=3)dp+=(ang>2.6?zS:zBr)*dyn(e.sz.v||0);
-          else if(deg===2){let defl=Math.PI-ang;if(defl>.35)dp+=zBend*Math.min(defl*180/Math.PI,180)/90*dyn(e.sz.v||0)}
+          else if(deg===2){if(defl>.35)dp+=zBend*Math.min(defl*180/Math.PI,180)/90*dyn(e.sz.v||0)}
           let a1=(e.sz.w||0)*(e.sz.h||0),a2=(e2.sz.w||0)*(e2.sz.h||0);
           let shapeChange=e.sz.shape&&e2.sz.shape&&e.sz.shape!==e2.sz.shape;
           if((a1>0&&a2>0&&Math.max(a1,a2)/Math.min(a1,a2)>1.2)||shapeChange)dp+=zTr*dyn(e.sz.v||0);
+          }
         }
       }
       n=up;
@@ -227,6 +233,13 @@ function rsPathDp(segments,terminals,source,sys){
     if(dp>worst)worst=dp;
   }
   return{dp:+worst.toFixed(1),by:anyF?"friction":"velocity"};
+}
+function rsPf(sys,node,angDeg,straight,child,parent){
+  var st=(ce&&ce.settings)||{};
+  if(!window.JarvisPhys||!JarvisPhys.useTable(st))return null;
+  var dp=0;
+  JarvisPhys.fittingsAt({st:st,sys:sys||"SUP",node:node,angle:angDeg,straight:!!straight,child:child,parent:parent}).forEach(function(it){dp+=it.dp});
+  return dp;
 }
 function rsLinkDp(st,sys,riser){
   if(!st||!riser||typeof Us=="undefined"||!Us[st])return null;
@@ -246,9 +259,14 @@ function rsLinkDp(st,sys,riser){
     if(!seg)return any?dp:null;
     dp+=(seg.R||0)*(seg.L||0);any=true;
     let up=seg.up,fit=calc.fitting||{},ang=calc.fitAngle||{};
+    let pfL=null;
+    if(up&&(fit[up]==="bend"||fit[up]==="tee")){let par=null;for(let id2 in segs){if(segs[id2]&&segs[id2].down===up){par=segs[id2];break}}pfL=rsPf(sys||seg.sys,fit[up],ang[up]||90,false,seg,par)}
+    if(pfL!=null)dp+=pfL;
+    else{
     if(up&&fit[up]==="bend")dp+=zBend*Math.min(ang[up]||90,180)/90*(typeof wl==="function"?wl(seg.v||0):0);
     else if(up&&fit[up]==="tee")dp+=zBr*(typeof wl==="function"?wl(seg.v||0):0);
     if(zS&&up&&fit[up]==="tee"&&ang[up]>150)dp+=(zS-zBr)*(typeof wl==="function"?wl(seg.v||0):0);
+    }
     cur=up;
   }
   return any?dp:null;
@@ -386,7 +404,7 @@ function rsRiserDp(riser,ahuSt,here){
   }
   let z=(ce.settings&&ce.settings.zetaBranch!=null)?+ce.settings.zetaBranch:((ce.settings&&ce.settings.zetaTee)||.6);
   if(any&&dp>0.05){
-    dp+=z*(typeof wl==="function"?wl(v):.6*v*v);
+    dp+=((window.JarvisPhys&&JarvisPhys.useTable(ce.settings||{}))?JarvisPhys.teeZeta("branch",.25,riser.sys==="ETA"||riser.sys==="EHA"):z)*(typeof wl==="function"?wl(v,riser.sys):.6*v*v);
     return dp;
   }
   let L=0;
@@ -401,7 +419,7 @@ function rsRiserDp(riser,ahuSt,here){
   if(!(Q>1)||typeof sizeRiserPiece!=="function")return null;
   let sz=sizeRiserPiece(riser,Q,ce.settings||{});
   v=sz&&sz.v||0;
-  return (sz&&sz.R||0)*L+z*(typeof wl==="function"?wl(v):0);
+  return (sz&&sz.R||0)*L+((window.JarvisPhys&&JarvisPhys.useTable(ce.settings||{}))?JarvisPhys.teeZeta("branch",.25,riser.sys==="ETA"||riser.sys==="EHA"):z)*(typeof wl==="function"?wl(v,riser.sys):0);
 }
 function rsTrunkMainPa(ahu,sys,riser){
   if(!ahu||typeof sizeAware!="function")return null;
@@ -421,7 +439,14 @@ function rsTrunkMainPa(ahu,sys,riser){
     let pts=t.pts||[],L=0;
     for(let i=1;i<pts.length;i++)L+=Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]);
     dp+=(sz.R||0)*L;
-    dp+=Math.max(0,pts.length-2)*zB*(typeof wl==="function"?wl(sz.v||0):0);
+    if(window.JarvisPhys&&JarvisPhys.useTable(ce.settings||{})){
+      for(let i=1;i<pts.length-1;i++){
+        let ax=pts[i][0]-pts[i-1][0],ay=pts[i][1]-pts[i-1][1],bx=pts[i+1][0]-pts[i][0],by=pts[i+1][1]-pts[i][1];
+        let c=(ax*bx+ay*by)/((Math.hypot(ax,ay)||1)*(Math.hypot(bx,by)||1));
+        let defl=Math.acos(Math.max(-1,Math.min(1,c)))*180/Math.PI;
+        if(defl>1)dp+=JarvisPhys.bendZeta(defl,{rd:ce.settings.bendRd,shape:sz.shape,w:sz.w,h:sz.h})*wl(sz.v||0,sys);
+      }
+    }else dp+=Math.max(0,pts.length-2)*zB*(typeof wl==="function"?wl(sz.v||0):0);
   }
   return dp;
 }

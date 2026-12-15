@@ -150,7 +150,7 @@ function sizeHyd(Q,w,h,k){
   if(!(area>0))return{w:w,h:h,v:0,R:0,Dh:0,Re:0,lam:0,shape:"rect"};
   let v=Q>0?(Q/3600)/area:0,Dh=2*w*h/(w+h),Re=v*Dh/15e-6;
   let lam=Q>0&&Dh>0?md(Re,Dh,k==null?1.5e-4:k):0;
-  let R=Q>0&&Dh>0?lam/Dh*1.2*v*v/2:0;
+  let R=Q>0&&Dh>0?lam/Dh*(window.__rhoCur||(window.JarvisPhys&&typeof ce!="undefined"&&ce?JarvisPhys.rhoFor(ce.settings,"SUP"):1.2))*v*v/2:0;
   return{w:+w.toFixed(3),h:+h.toFixed(3),v:v,R:R,Dh:Dh,Re:Re,lam:lam,shape:"rect"};
 }
 function sizeHydRound(Q,d,k){
@@ -158,7 +158,7 @@ function sizeHydRound(Q,d,k){
   let area=Math.PI*d*d/4;
   let v=Q>0&&area>0?(Q/3600)/area:0,Re=v*d/15e-6;
   let lam=Q>0&&d>0?md(Re,d,k==null?1.5e-4:k):0;
-  let R=Q>0&&d>0?lam/d*1.2*v*v/2:0;
+  let R=Q>0&&d>0?lam/d*(window.__rhoCur||(window.JarvisPhys&&typeof ce!="undefined"&&ce?JarvisPhys.rhoFor(ce.settings,"SUP"):1.2))*v*v/2:0;
   return{w:+d.toFixed(3),h:+d.toFixed(3),d:+d.toFixed(3),v:v,R:R,Dh:d,Re:Re,lam:lam,shape:"round"};
 }
 function sizeLimits(opt){
@@ -633,6 +633,11 @@ window.shaftGrow=function(id){
   try{me((sh.name||id)+" enlarged to "+prop.wMm+"\u00D7"+prop.hMm+" mm")}catch(e){}
 };
 function sizeRiserPiece(riser,Q,settings){
+  var prevRho=window.__rhoCur;
+  try{if(window.JarvisPhys)window.__rhoCur=JarvisPhys.rhoFor(settings||(ce&&ce.settings),riser&&riser.sys)}catch(e){}
+  try{return sizeRiserPiece0(riser,Q,settings)}finally{window.__rhoCur=prevRho}
+}
+function sizeRiserPiece0(riser,Q,settings){
   settings=settings||(ce&&ce.settings)||{};
   var pin=!!(riser&&(riser.sizeLock||riser.locked));
   if(pin&&(riser.dMm>0||(riser.shape==="round"&&riser.wMm>0&&!(riser.hMm>0))))return sizeSection(Q,{vmax:settings.vmax,rmax:settings.rmax,k:settings.k,shape:"round",lockD:(riser.dMm||riser.wMm)/1000});

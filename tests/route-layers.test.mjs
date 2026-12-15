@@ -70,9 +70,9 @@ test("cooperative routing: crossCount and the avoid penalty never add crossings"
   assert.equal(vars[0].metrics.crossOther, best, "the crossing weight ranks the least-crossing variant first");
 });
 
-const ROUTED = JSON.parse(readFileSync(path.join(ROOT, "tests/fixtures/KIT-AC20-variant-C-routed-p33.json"), "utf8"));
+const ROUTED = JSON.parse(readFileSync(path.join(ROOT, "tests/fixtures/KIT-AC20-variant-C-routed-p41.json"), "utf8"));
 
-test("KIT AC20 re-routed (P33): 120/120 terminals connected, no NET-LOOP, strict 0°/90°, 0 3D clashes", () => {
+test("KIT AC20 re-routed (P33): 124/124 terminals connected, no NET-LOOP, strict 0°/90°, 0 3D clashes", () => {
   let terms = 0, conn = 0, crossings = 0;
   for (const st of Object.keys(ROUTED.storeys)) {
     const net = ROUTED.storeys[st];
@@ -90,7 +90,7 @@ test("KIT AC20 re-routed (P33): 120/120 terminals connected, no NET-LOOP, strict
     crossings += res.crossings.length;
     assert.equal(res.clashes.length, 0, st + " 3D clashes");
   }
-  assert.equal(terms, 120);
-  assert.equal(conn, 120);
-  assert.ok(crossings <= 28, "crossings " + crossings);
+  assert.equal(terms, 124);
+  assert.equal(conn, 124);
+  assert.ok(crossings <= 32, "crossings " + crossings);
 });

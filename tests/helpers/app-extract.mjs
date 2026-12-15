@@ -62,15 +62,15 @@ export function loadAppPhysics() {
   if (!kf) throw new Error("DN series Kf not found in 19-vendor-init-3.js");
   const names = ["md", "gd", "TC", "kC", "Ml"];
   const code =
-    "var wl=function(t){return 1.2*t*t/2};var Kf=" +
+    "var wl=function(t,s){return window.JarvisPhys.dyn(t,window.JarvisPhys.rhoFor(null,s))};var Kf=" +
     kf[1] +
     ";\n" +
     names.map((n) => extractFunction(fns, n)).join("\n") +
     "\n;({" +
     names.map((n) => n + ":" + n).join(",") +
     ",wl:wl,Kf:Kf})";
-  const ctx = vm.createContext({
-    window: {},
+  const g = {
+    window: null,
     Math,
     Object,
     Set,
@@ -81,7 +81,11 @@ export function loadAppPhysics() {
     JSON,
     Infinity,
     NaN,
-  });
+  };
+  g.window = g;
+  const ctx = vm.createContext(g);
+  vm.runInContext(readRepo("public/physics/airPhysics.js"), ctx, { filename: "airPhysics.js" });
   cached = vm.runInContext(code, ctx, { filename: "app-physics(extracted)" });
+  cached.JarvisPhys = g.JarvisPhys;
   return cached;
 }
