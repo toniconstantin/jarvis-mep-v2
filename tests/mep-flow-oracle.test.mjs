@@ -16,7 +16,8 @@ const BASELINE = {
   riserQ: { R1: 5945, R7: 5945, R13: 4161, R19: 4162 }, // m³/h per riser (SH-1/SH-2 ZUL/ABL)
   ahuSup: 10106,
   ahuEta: 10107,
-  crossings: 55, // ZUL x ABL plan crossings (audit item, ratchet: may only go down)
+  crossings: 28, // ZUL x ABL plan crossings after cooperative routing (P33, was 55); ratchet: may only go down
+  clashes3d: 0, // ZUL x ABL crossings at the same height after plenum layering (P33, was 55)
   maxCritDpPa: 90, // storey critical path (friction + fittings, base ζ model)
   unservedNoNeed: [
     "1.UG|003",
@@ -41,6 +42,12 @@ const BASELINE = {
 
 const FIXTURE = JSON.parse(
   readFileSync(path.join(ROOT, "tests/fixtures/KIT-AC20-variant-C.json"), "utf8"),
+);
+// P33: the same project re-routed with "Route storey" (cooperative ZUL/ABL routing,
+// terminals and risers unchanged). Its inline chain is not regenerated, so the
+// chain / Δp audits stay on FIXTURE; crossings, connectivity and clashes use ROUTED.
+const ROUTED = JSON.parse(
+  readFileSync(path.join(ROOT, "tests/fixtures/KIT-AC20-variant-C-routed-p33.json"), "utf8"),
 );
 const P = loadAppPhysics();
 const ROOMS = Object.fromEntries(
@@ -276,11 +283,11 @@ test("KIT AC20: rigid ducts strictly orthogonal, no diagonal flex", () => {
   }
 });
 
-test("KIT AC20: ZUL/ABL crossings ratchet (baseline " + BASELINE.crossings + ")", () => {
+test("KIT AC20 (re-routed): ZUL/ABL crossings ratchet (baseline " + BASELINE.crossings + ")", () => {
   let total = 0;
   const per = {};
-  for (const st of STOREYS) {
-    const net = FIXTURE.storeys[st];
+  for (const st of Object.keys(ROUTED.storeys)) {
+    const net = ROUTED.storeys[st];
     const pts = (s) => [
       [net.nodes[s.a].x, net.nodes[s.a].y],
       [net.nodes[s.b].x, net.nodes[s.b].y],

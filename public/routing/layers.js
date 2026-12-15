@@ -90,7 +90,8 @@ export function assignLayers(net, sysOf, sizeOf, plenum, opts) {
   const mid = (plenum.top + plenum.bottom) / 2;
   const zLow = mid - stackM / 2 + hL / 2;
   const zHigh = zLow + hL / 2 + o.gapM + hH / 2;
-  const band = { [low]: +zLow.toFixed(3), [high]: +zHigh.toFixed(3) };
+  // round outward to whole mm so the rounded bands keep the full separation
+  const band = { [low]: Math.floor(zLow * 1000) / 1000, [high]: Math.ceil(zHigh * 1000) / 1000 };
   const dz = {};
   for (const id in segs) {
     const f = fixedOf(id);
@@ -124,7 +125,7 @@ export function assignLayers(net, sysOf, sizeOf, plenum, opts) {
     const s = sysOf(id);
     if (s !== "SUP" && s !== "ETA") continue;
     const h = hOf(id), z = dz[id];
-    if (z + h / 2 > plenum.top + 1e-6 || z - h / 2 < plenum.bottom - 1e-6) tooTall.push({ id, h, z });
+    if (z + h / 2 > plenum.top + 0.0015 || z - h / 2 < plenum.bottom - 0.0015) tooTall.push({ id, h, z });
   }
   const tight = crossings.filter(c => (hOf(c.sup) + hOf(c.eta) + o.gapM) > plenum.usableM + 1e-6);
   if (tight.length) findings.push({

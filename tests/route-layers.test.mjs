@@ -69,3 +69,28 @@ test("cooperative routing: crossCount and the avoid penalty never add crossings"
   const best = Math.min(...vars.map((v) => v.metrics.crossOther));
   assert.equal(vars[0].metrics.crossOther, best, "the crossing weight ranks the least-crossing variant first");
 });
+
+const ROUTED = JSON.parse(readFileSync(path.join(ROOT, "tests/fixtures/KIT-AC20-variant-C-routed-p33.json"), "utf8"));
+
+test("KIT AC20 re-routed (P33): 120/120 terminals connected, no NET-LOOP, strict 0°/90°, 0 3D clashes", () => {
+  let terms = 0, conn = 0, crossings = 0;
+  for (const st of Object.keys(ROUTED.storeys)) {
+    const net = ROUTED.storeys[st];
+    const U = P.Ml({ settings: ROUTED.settings, nodes: net.nodes, segs: net.segs }, GEO[st].rooms || []);
+    assert.equal(U.loops.length, 0, st + " NET-LOOP");
+    terms += Object.values(net.nodes).filter((n) => n.kind === "terminal").length;
+    conn += U.paths.length;
+    for (const s of Object.values(net.segs)) {
+      const a = net.nodes[s.a], b = net.nodes[s.b];
+      if (s.flex) continue;
+      assert.ok(Math.abs(a.x - b.x) < 0.02 || Math.abs(a.y - b.y) < 0.02, st + " diagonal " + s.id);
+    }
+    const sysOf = (id) => U.segs[id] && U.segs[id].sys;
+    const res = assignLayers(net, sysOf, (id) => U.segs[id], plenumOf(GEO[st].levels));
+    crossings += res.crossings.length;
+    assert.equal(res.clashes.length, 0, st + " 3D clashes");
+  }
+  assert.equal(terms, 120);
+  assert.equal(conn, 120);
+  assert.ok(crossings <= 28, "crossings " + crossings);
+});
