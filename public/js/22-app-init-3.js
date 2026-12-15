@@ -880,7 +880,7 @@ fO=(function(orig){return function(t){
   var html=orig(t);
   var sz=t.sz||{};
   var aq=z().airQuantities&&z().airQuantities.rules||{};
-  var fields=[["rMax","Max. pressure gradient","Pa/m",sz.rMax],["maxW","Max. duct width","m",sz.maxW],["roundMaxMm","Round up to","DN",sz.roundMaxMm!=null?sz.roundMaxMm:315],["zetaBend","ζ per 90° bend","",sz.zetaBend],["zetaStraight","ζ tee straight","",sz.zetaStraight],["zetaBranch","ζ tee branch","",sz.zetaBranch],["zetaTrans","ζ transition","",sz.zetaTrans],["wallClear","Clearance to wall","m",sz.wallClear],["officeSpecific","Specific supply flow","m³/(h·m²)",aq.officeSpecific]];
+  var fields=[["rMax","Max. pressure gradient","Pa/m",sz.rMax],["maxW","Max. duct width","m",sz.maxW],["roundMaxMm","Round up to","DN",sz.roundMaxMm!=null?sz.roundMaxMm:315],["zetaBend","ζ per 90° bend","",sz.zetaBend],["zetaStraight","ζ tee straight","",sz.zetaStraight],["zetaBranch","ζ tee branch","",sz.zetaBranch],["zetaTrans","ζ transition","",sz.zetaTrans],["wallClear","Clearance to wall","m",sz.wallClear]];
   var edit=fields.map(function(f){return "<div class='rbr'><span class='l'>"+oe(f[1])+"</span><input type='number' step='any' data-rbsz='"+f[0]+"' value='"+(f[3]==null?"":f[3])+"'><span class='u'>"+oe(f[2])+"</span></div>"}).join("");
   var vels=["VEL-001","VEL-002","VEL-003"].map(function(id){
     var v="";try{v=na(z(),id,"v_max_ms")}catch(e){}

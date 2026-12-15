@@ -1,7 +1,7 @@
 function bulkRateDefaults(){
   var spec=null;
   try{spec=+z().airQuantities.rules.officeSpecific}catch(e){}
-  return{area:spec>0?spec:"",ach:2,person:36,fixed:100};
+  return{area:"",ach:"",person:"",fixed:""};
 }
 function p05eStepKey(){
   try{

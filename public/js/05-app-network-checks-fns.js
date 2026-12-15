@@ -42,7 +42,7 @@ function gy(){let t=Pe("#props");if(ve&&ve.type==="chain"){window.__chainProps&&
         <span>Room</span><b>${r?r.no+" "+r.name:"\u2013"}</b><span>Room area</span><b>${r?$(r.area,2)+" m\xB2":"\u2013"}</b>
         <span>Default flow</span><b>${$(i.def)} m\xB3/h</b></div>
         <label class="pin">Flow m\xB3/h <input id="pflow" type="number" min="0" step="10" value="${i.Q}"></label>
-        <div class="muted small">Default = area \xD7 ${ce.settings.specFlow} m\xB3/(h\xB7m\xB2)</div>
+        <div class="muted small">Default = room-category rule (Requirements \u2192 Air quantities by room category)</div>
         <div class="pbtns"><button id="preset">Reset to default</button><button id="pdel">Delete</button></div>`,Pe("#pflow").onchange=o=>{let a=+o.target.value,v=a>0&&a!==i.def?a:null;if(!airTryTerm(s.id,v))return;Ne(()=>{Q().nodes[s.id].flowOverride=v});cdTouch("node",G+"|"+s.id)},Pe("#preset").onclick=()=>Ne(()=>{Q().nodes[s.id].flowOverride=null})}else if(s.kind==="riser"){let i=ce.risers[s.riserId],r=sn.risers[s.riserId],o=c=>ke.map(u=>`<option ${u===c?"selected":""}>${u}</option>`).join(""),a=ke.filter(c=>i.storeys.includes(c));t.innerHTML=`<div class="ptitle">Riser · ${i.name}</div>
         <label class="pin">Name <input id="rname" value="${i.name}"></label>
         <label class="pin">From storey <select id="rfrom">${o(a[0])}</select></label>

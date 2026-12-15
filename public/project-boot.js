@@ -105,7 +105,9 @@
     if (sz.wallClear == null && st.wallClear != null) sz.wallClear = +st.wallClear;
     c.airQuantities = c.airQuantities || {};
     c.airQuantities.rules = c.airQuantities.rules || {};
-    if (c.airQuantities.rules.officeSpecific == null && st.specFlow != null && +st.specFlow !== 3.3) c.airQuantities.rules.officeSpecific = +st.specFlow;
+    // BUG-019: no legacy area rate any more; air quantities come only from room-category rules.
+    if (c.airQuantities.rules.officeSpecific != null && Math.abs(+c.airQuantities.rules.officeSpecific - 3.3) < 0.005) c.airQuantities.rules.officeSpecific = null;
+    if (st && st.specFlow != null && Math.abs(+st.specFlow - 3.3) < 0.005) delete st.specFlow;
     if (!c._velLib) {
       c._velLib = 1;
       c.rules.lib = c.rules.lib || {};
