@@ -165,8 +165,8 @@ kI=function(){
   var c=z(),sz=c.rules&&c.rules.sz||{},aq=c.airQuantities&&c.airQuantities.rules||{};
   var stg=ce.settings||{};
   function zv(key,fb){if(sz[key]!=null&&sz[key]!=="")return sz[key];if(stg[key]!=null)return stg[key];return fb}
-  var rows=[["rMax","Max. pressure gradient","Pa/m",.1,sz.rMax!=null?sz.rMax:stg.rmax],["zetaBend","\u03B6 bend (90\u00B0)","",.05,zv("zetaBend",.3)],["zetaStraight","\u03B6 tee straight","",.05,zv("zetaStraight",.15)],["zetaBranch","\u03B6 tee branch","",.05,zv("zetaBranch",.6)],["zetaTrans","\u03B6 transition","",.05,zv("zetaTrans",.1)],["roundMaxMm","Round up to","DN",1,sz.roundMaxMm!=null?sz.roundMaxMm:stg.roundMaxMm||315]];
-  box.innerHTML=rows.map(function(r){return'<label class="pin">'+r[1]+' <span><input data-k="'+r[0]+'" type="number" step="'+r[3]+'" value="'+(r[4]==null?"":r[4])+'"> '+r[2]+"</span></label>"}).join("")+'<div class="muted small">Round up to this DN (100\u2013630). Larger ducts are close to square, 50 mm steps. A flat duct (up to 4:1) is only a proposal when a max void is set. \u03B6 is per project. A change recalculates \u0394p.</div><div class="pbtns"><button type="button" class="mini" id="set-rules">Open project rules</button></div>';
+  var rows=[["rMax","Max. pressure gradient","Pa/m",.1,sz.rMax!=null?sz.rMax:stg.rmax],["airTempSup","Air temperature supply (ZUL)","\u00B0C",.5,zv("airTempSup",20)],["airTempEta","Air temperature extract (ABL)","\u00B0C",.5,zv("airTempEta",20)],["altitudeM","Site altitude","m",10,zv("altitudeM",0)],["roundMaxMm","Round up to","DN",1,sz.roundMaxMm!=null?sz.roundMaxMm:stg.roundMaxMm||315]];
+  box.innerHTML=rows.map(function(r){return'<label class="pin">'+r[1]+' <span><input data-k="'+r[0]+'" type="number" step="'+r[3]+'" value="'+(r[4]==null?"":r[4])+'"> '+r[2]+"</span></label>"}).join("")+'<div class="muted small">Round up to this DN (100\u2013630). Larger ducts are close to square, 50 mm steps. A flat duct (up to 4:1) is only a proposal when a max void is set. Air density follows these temperatures and the altitude. Fitting losses (\u03B6) come from per-fitting tables: bends by radius and angle, tees by flow ratio, transitions by area change. A change recalculates \u0394p.</div><div class="pbtns"><button type="button" class="mini" id="set-rules">Open project rules</button></div>';
   box.querySelectorAll("input,select").forEach(function(n){n.onchange=function(){if(n.value==="")return;var s=+n.value;if(!(s>=0))return;Ne(function(){var rules=xn();rules.sz=rules.sz||{};var bag=z().airQuantities.rules;if(n.dataset.k==="officeSpecific")bag.officeSpecific=s;else rules.sz[n.dataset.k]=s;p05eSyncAliases()})}});
   var b=document.getElementById("set-rules");if(b)b.onclick=function(){try{Vo(true,"checks")}catch(e){}};
 };
@@ -512,8 +512,30 @@ Bp=(function(orig){return function(){
   }catch(e){}
   return r;
 }})(Bp);
+window.__ovfExplicit=function(st,room){
+  /* An explicit user decision (room spec, flow override, own method) beats the name heuristic. */
+  try{
+    var n=z(),key=dt(st,room),aq=n.airQuantities||{},sp=aq.roomSpecs&&aq.roomSpecs[key],ov=aq.overrides&&aq.overrides[key],r=n.rules||{};
+    if(sp&&(sp.basis||(sp.sys&&sp.sys!=="auto")))return true;
+    if(ov&&(ov.qSup!=null||ov.qEta!=null))return true;
+    if(r.roomMethod&&r.roomMethod[key])return true;
+  }catch(e){}
+  return false;
+};
+window.__isFoyerHall=function(st,room){
+  /* Entrance hall / foyer: a corridor-type room (VF, "Flur ...") that is really a public space (Eingang, Foyer, Empfang, Lobby, Halle) and big enough to need its own air. */
+  try{
+    if(!room||!isCircRoom(room)||(+room.area||0)<20)return false;
+    if(!/eingang|foyer|empfang|lobby|vorhalle|\bhalle\b|atrium/i.test(room.name||""))return false;
+    var d=dc(st,room,z()),id=d&&d.cat&&String(d.cat.id||"").toLowerCase();
+    return !!id&&!/circ|verkehr|flur|transfer/.test(id);
+  }catch(e){return false}
+};
 window.__ovfOnly=function(st,room){
   if(!room||kcBlocked(st,room))return false;
+  if(window.__ovfExplicit(st,room))return false;
+  try{var rc=z().rules&&z().rules.roomCat&&z().rules.roomCat[dt(st,room)];if(rc)return /circ|verkehr|flur|transfer/i.test(String(rc))}catch(e){}
+  if(window.__isFoyerHall(st,room))return false;
   if(typeof isCircRoom==="function"&&isCircRoom(room))return true;
   try{
     var d=dc(st,room,z());
@@ -880,7 +902,7 @@ fO=(function(orig){return function(t){
   var html=orig(t);
   var sz=t.sz||{};
   var aq=z().airQuantities&&z().airQuantities.rules||{};
-  var fields=[["rMax","Max. pressure gradient","Pa/m",sz.rMax],["maxW","Max. duct width","m",sz.maxW],["roundMaxMm","Round up to","DN",sz.roundMaxMm!=null?sz.roundMaxMm:315],["zetaBend","ζ per 90° bend","",sz.zetaBend],["zetaStraight","ζ tee straight","",sz.zetaStraight],["zetaBranch","ζ tee branch","",sz.zetaBranch],["zetaTrans","ζ transition","",sz.zetaTrans],["wallClear","Clearance to wall","m",sz.wallClear]];
+  var fields=[["rMax","Max. pressure gradient","Pa/m",sz.rMax],["maxW","Max. duct width","m",sz.maxW],["roundMaxMm","Round up to","DN",sz.roundMaxMm!=null?sz.roundMaxMm:315],["airTempSup","Air temperature supply (ZUL)","°C",sz.airTempSup!=null?sz.airTempSup:20],["airTempEta","Air temperature extract (ABL)","°C",sz.airTempEta!=null?sz.airTempEta:20],["altitudeM","Site altitude","m",sz.altitudeM!=null?sz.altitudeM:0],["wallClear","Clearance to wall","m",sz.wallClear]];
   var edit=fields.map(function(f){return "<div class='rbr'><span class='l'>"+oe(f[1])+"</span><input type='number' step='any' data-rbsz='"+f[0]+"' value='"+(f[3]==null?"":f[3])+"'><span class='u'>"+oe(f[2])+"</span></div>"}).join("");
   var vels=["VEL-001","VEL-002","VEL-003"].map(function(id){
     var v="";try{v=na(z(),id,"v_max_ms")}catch(e){}
