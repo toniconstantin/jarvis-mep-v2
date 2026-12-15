@@ -8,3 +8,13 @@ artifacts/Jarvis MEP/
 attachments/
 screenshots/
 
+
+# Runtime / tool artefacts (never commit)
+.grok/status
+.grok/preview.log
+__pycache__/
+*.pyc
+.output/
+dist/
+/--selector*
+/*.png
