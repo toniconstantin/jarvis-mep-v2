@@ -1,6 +1,6 @@
 # IFC to jarvis-building
 
-Offline converter. The app does not read IFC.
+Offline converter. The app can also import IFC directly in the browser (File ▾ → Import IFC…, drag-drop, start card): public/ifc/ (web-ifc WASM vendored under public/vendor/), same mapping as this script.
 
 ```
 python3 scripts/ifc2jarvis.py in.ifc out.json --name "Building" --source-url URL --licence "…"
