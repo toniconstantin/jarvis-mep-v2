@@ -983,8 +983,9 @@ function collectTargets(g, input, source, targets, unreachable) {
     const ri = g.rooms.findIndex(r => r.id === id || String(r.id) === String(id) || String(r.no) === String(id));
     if (ri < 0) continue;
     const room = g.rooms[ri];
-    if (isCorr(room) || SKIP_ROOM.test(`${room.use || ""} ${room.name || ""} ${room.category || ""}`)) continue;
     const hits = terms.filter(t => String(t.roomId) === String(room.id) || String(t.roomId) === String(room.no) || String(t.no) === String(room.no) || String(t.no) === String(room.id));
+    // corridors / foyers are lanes, not targets - unless terminals were placed in them on purpose (entrance hall)
+    if (!hits.length && (isCorr(room) || SKIP_ROOM.test(`${room.use || ""} ${room.name || ""} ${room.category || ""}`))) continue;
     const pushFail = () => { if (!failed.has(room.id)) { failed.add(room.id); unreachable.push(room.id); if (input.__why) input.__why[room.id] = "no free spot in the room"; } };
     if (hits.length) {
       for (const t of hits) {
