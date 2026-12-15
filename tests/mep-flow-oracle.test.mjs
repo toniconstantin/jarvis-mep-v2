@@ -12,11 +12,11 @@ import path from "node:path";
 import { ROOT, loadAppPhysics } from "./helpers/app-extract.mjs";
 
 const BASELINE = {
-  terminals: 120, // connected supply + extract terminals
-  riserQ: { R1: 5945, R7: 5945, R13: 4161, R19: 4162 }, // m³/h per riser (SH-1/SH-2 ZUL/ABL)
-  ahuSup: 10106,
-  ahuEta: 10107,
-  crossings: 28, // ZUL x ABL plan crossings after cooperative routing (P33, was 55); ratchet: may only go down
+  terminals: 124, // (P41: +4 in the entrance hall Flur 117) connected supply + extract terminals
+  riserQ: { R1: 6395, R7: 6356, R13: 4161, R19: 4162 }, // m³/h per riser (SH-1/SH-2 ZUL/ABL)
+  ahuSup: 10556,
+  ahuEta: 10518,
+  crossings: 32, // ZUL x ABL plan crossings (P33: 28 before the entrance hall got its own terminals in P41; EG 3 -> 6); ratchet: may only go down
   clashes3d: 0, // ZUL x ABL crossings at the same height after plenum layering (P33, was 55)
   maxCritDpPa: 90, // storey critical path (friction + fittings, base ζ model)
   unservedNoNeed: [
@@ -28,7 +28,6 @@ const BASELINE = {
     "1.UG|016",
     "1.UG|017",
     "EG|116",
-    "EG|117",
     "EG|118",
     "1.OG|220",
     "1.OG|221",
@@ -46,7 +45,7 @@ const BASELINE = {
 // ducts (the saved list is derived from the network; see public/inline-chain.js all()).
 // The pre-route project stays in tests/fixtures/KIT-AC20-variant-C.json as the "before" reference.
 const FIXTURE = JSON.parse(
-  readFileSync(path.join(ROOT, "tests/fixtures/KIT-AC20-variant-C-routed-p33.json"), "utf8"),
+  readFileSync(path.join(ROOT, "tests/fixtures/KIT-AC20-variant-C-routed-p41.json"), "utf8"),
 );
 const ROUTED = FIXTURE;
 const P = loadAppPhysics();
@@ -232,7 +231,7 @@ test("KIT AC20: all terminals connected, no orphan networks, no closed loops (NE
   assert.equal(connected, BASELINE.terminals, "connected terminals " + connected + "/" + terms);
 });
 
-test("KIT AC20: rooms needing air are served; Flur 117 tracked", () => {
+test("KIT AC20: rooms needing air are served; Flur 117 (entrance hall) served", () => {
   const served = new Set();
   for (const st of STOREYS)
     for (const n of Object.values(FIXTURE.storeys[st].nodes))
@@ -257,7 +256,7 @@ test("KIT AC20: rooms needing air are served; Flur 117 tracked", () => {
     [],
     "rooms now served (" + fixed.join(", ") + "): great, remove them from BASELINE.unservedNoNeed",
   );
-  assert.ok(unserved.includes("EG|117"), "Flur 117 still unconnected (known audit item)");
+  assert.ok(served.has("EG|117"), "Flur 117 (entrance hall) must be served");
 });
 
 test("KIT AC20: rigid ducts strictly orthogonal, no diagonal flex", () => {
