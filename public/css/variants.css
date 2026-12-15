@@ -1,0 +1,54 @@
+/* Design variants: top-bar pill, switcher popover, compare modal */
+#top button.varpill{max-width:230px}
+#top button.varpill svg{width:17px;height:17px;flex:none}
+#top button.varpill .vp-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#top button.varpill .vp-n{font-size:10.5px;font-weight:800;background:rgba(13,110,134,.14);border-radius:9px;padding:0 6px;line-height:16px}
+#top button.varpill.on .vp-n{background:rgba(255,255,255,.22)}
+#top button.varpill .vp-car{font-size:10px;opacity:.7}
+.varpop{position:fixed;z-index:60;width:360px;max-height:calc(100vh - 90px);display:flex;flex-direction:column;background:rgba(255,255,255,.98);border-radius:14px;box-shadow:0 8px 30px rgba(20,40,70,.18);font-size:12.5px;color:#1b2430;overflow:hidden}
+.varpop .vhead{display:flex;align-items:baseline;gap:8px;padding:11px 14px 8px;border-bottom:1px solid #edf0f4}
+.varpop .vhead b{font-size:13.5px}.varpop .vhead span{color:#6b7686;font-size:11.5px}
+.varpop .vlist{overflow:auto;padding:6px}
+.varpop .vrow{display:flex;align-items:center;gap:4px;border-radius:10px;padding:2px}
+.varpop .vrow:hover{background:#f5f7fa}.varpop .vrow.on{background:#e7f6fb}
+.varpop .vsel{flex:1;min-width:0;display:flex;align-items:center;gap:9px;background:transparent;padding:7px 8px;text-align:left;border-radius:9px;font-size:12.5px}
+.varpop .vdot{flex:none;width:10px;height:10px;border-radius:50%;border:2px solid #b8c1cf;box-sizing:border-box}
+.varpop .vrow.on .vdot{border-color:#0d6e86;background:#0d6e86;box-shadow:inset 0 0 0 2px #fff}
+.varpop .vtx{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.varpop .vtx b,.varpop .vtx .vsub,.varpop .vtx small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.varpop .vtx .vsub{color:#3a4656;font-size:11.5px}
+.varpop .vtx small{color:#6b7686;font-size:11px;font-variant-numeric:tabular-nums}
+.varpop .vren{width:100%;box-sizing:border-box;font:inherit;padding:5px 7px;border:1px solid #c9d2e0;border-radius:7px}
+.vbadge{flex:none;font-style:normal;font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.3px;color:#0d6e86;background:#d3eef6;border-radius:8px;padding:2px 7px}
+.varpop .vacts{display:flex;gap:2px;flex:none}
+.varpop .vacts button{background:transparent;padding:4px 6px;font-size:12px;border-radius:7px;color:#4a5566}
+.varpop .vacts button:hover:not([disabled]){background:#e6eaf0}
+.varpop .vacts button[disabled]{opacity:.3;cursor:default}
+.varpop .vfoot{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:10px 12px 12px;border-top:1px solid #edf0f4}
+.varpop .vfoot button{font-size:12px;padding:7px 8px;text-align:left}
+.varpop .vfoot button.go,.varovl button.go{background:#0d6e86;color:#fff;font-weight:700}
+.varpop .vfoot button.go{text-align:center}
+.varovl{position:fixed;inset:0;z-index:70;background:rgba(20,30,45,.28);display:flex;align-items:center;justify-content:center;padding:24px}
+.varovl .vcard{background:#fff;border-radius:16px;box-shadow:0 18px 50px rgba(20,40,70,.25);max-width:min(1180px,100%);max-height:100%;display:flex;flex-direction:column;font-size:12.5px;color:#1b2430}
+.varovl .vctop{display:flex;justify-content:space-between;align-items:flex-start;padding:14px 18px 10px}
+.varovl .vctop b{font-size:15px;display:block}.varovl .vctop span{color:#6b7686;font-size:11.5px}
+.varovl .vx{background:transparent;font-size:20px;line-height:1;padding:2px 8px;color:#6b7686}
+.varovl .vtwrap{overflow:auto;padding:0 18px}
+.varovl .vtab{border-collapse:separate;border-spacing:0;width:100%;font-variant-numeric:tabular-nums}
+.varovl .vtab th,.varovl .vtab td{padding:8px 12px;border-bottom:1px solid #edf0f4;text-align:left;vertical-align:middle;min-width:170px}
+.varovl .vtab th{vertical-align:top;background:#fff;position:sticky;top:0;font-weight:600}
+.varovl .vtab .vk{min-width:150px;width:150px;color:#6b7686;font-weight:600;white-space:nowrap}
+.varovl .vtab th.on,.varovl .vtab td.on{background:#f3fafc}
+.varovl .vtab td.best{background:#e5f6ea;color:#17602f;font-weight:700}
+.varovl .vtab td small{color:#6b7686;font-weight:500}
+.varovl .vch{display:flex;align-items:center;gap:6px}.varovl .vch b{font-size:13.5px}
+.varovl .vcs{color:#3a4656;font-size:11.5px;font-weight:500;margin:2px 0 6px;max-width:230px}
+.varovl .vsw{font-size:11.5px;padding:4px 12px;margin-top:4px}
+.varovl .vsw[disabled]{opacity:.55;cursor:default}
+.varovl .vnote{width:100%;box-sizing:border-box;font:inherit;font-size:12px;padding:5px 7px;border:1px solid #dde3ec;border-radius:7px;background:#fff}
+.varovl .vcfoot{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:12px 18px 14px}
+.varovl .vcfoot .muted{color:#6b7686;font-size:11px;max-width:520px}
+.varovl .vcb{display:flex;gap:6px;flex:none}
+.varovl .vcb button{font-size:12px;padding:7px 12px}
+.varovl .vbusy{margin:0 18px 8px;padding:6px 10px;border-radius:8px;background:#fff7e0;color:#7a5a00;font-size:11.5px}
+.varpop .vacts button svg{display:block}
