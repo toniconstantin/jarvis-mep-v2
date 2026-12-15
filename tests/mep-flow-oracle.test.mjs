@@ -40,15 +40,15 @@ const BASELINE = {
   ], // rooms in scope without terminals; EG|117 = "Flur EG Eingang" (audit: Flur 117)
 };
 
+// P35: every audit (flow, sizing, Δp, chain, crossings, clashes) runs on the ROUTED project:
+// KIT AC20 Variant C re-routed with "Route storey" (cooperative ZUL/ABL routing, plenum layers),
+// terminals and risers unchanged. Its inlineComponents are the chain regenerated for the routed
+// ducts (the saved list is derived from the network; see public/inline-chain.js all()).
+// The pre-route project stays in tests/fixtures/KIT-AC20-variant-C.json as the "before" reference.
 const FIXTURE = JSON.parse(
-  readFileSync(path.join(ROOT, "tests/fixtures/KIT-AC20-variant-C.json"), "utf8"),
-);
-// P33: the same project re-routed with "Route storey" (cooperative ZUL/ABL routing,
-// terminals and risers unchanged). Its inline chain is not regenerated, so the
-// chain / Δp audits stay on FIXTURE; crossings, connectivity and clashes use ROUTED.
-const ROUTED = JSON.parse(
   readFileSync(path.join(ROOT, "tests/fixtures/KIT-AC20-variant-C-routed-p33.json"), "utf8"),
 );
+const ROUTED = FIXTURE;
 const P = loadAppPhysics();
 const ROOMS = Object.fromEntries(
   FIXTURE.buildingGeo.storeys.map((s) => [s.id, s.block.rooms || []]),
@@ -330,6 +330,31 @@ test("KIT AC20: critical-path Δp per storey within bounds and decomposes", () =
       worst = Math.max(worst, c.dp);
     }
   assert.ok(worst > 50, "sanity: worst storey path " + worst.toFixed(1) + " Pa");
+});
+
+test("KIT AC20: saved chain is bound to the routed duct ids and matches the solved network", () => {
+  const comps = FIXTURE.inlineComponents || [];
+  const ids = new Set();
+  const perSeg = {};
+  for (const c of comps) {
+    assert.ok(!ids.has(c.st + "|" + c.id), "duplicate component " + c.id);
+    ids.add(c.st + "|" + c.id);
+    const seg = SOLVED[c.st]?.segs?.[c.seg];
+    assert.ok(seg, c.id + " is bound to a duct that no longer exists on " + c.st + ": " + c.seg);
+    // the component sits on the branch the solver sizes: same flow (rounded) and same system
+    assert.ok(Math.abs(c.Q - seg.Q) <= 1, c.id + " Q " + c.Q + " vs duct " + seg.Q);
+    assert.equal(c.sys, sysOf(FIXTURE.storeys[c.st], FIXTURE.storeys[c.st].segs[c.seg]), c.id + " system");
+    (perSeg[c.st + "|" + c.seg] ||= []).push(c.kind);
+  }
+  // one controller + one silencer per room feed (BSK → VAV/CAV → silencer), nothing else
+  for (const [k, kinds] of Object.entries(perSeg))
+    assert.deepEqual(kinds.slice().sort(), ["silencer", "vav"], "chain on " + k);
+  // chain Δp (VAV Δpst,min) is part of the saved numbers and positive
+  const dp = comps.filter((c) => c.kind === "vav").reduce((a, c) => a + c.dp, 0);
+  assert.ok(dp > 0, "VAV Δp present, sum " + dp);
+  // terminals served by a chain exist on the same storey
+  const perStorey = comps.reduce((a, c) => ((a[c.st] = (a[c.st] || 0) + 1), a), {});
+  assert.ok(Object.keys(perStorey).length >= 4, "chain on every served storey " + JSON.stringify(perStorey));
 });
 
 test("KIT AC20: inline chain (BSK → VAV → silencer) present and consistent", () => {
