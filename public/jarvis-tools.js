@@ -496,6 +496,9 @@
     get_critical_path: { fn: getCriticalPath, label: function (a) { return "Critical path" + (a.storey ? " " + a.storey : ""); },
       description: "Critical Δp for ZUL and ABL: overall worst path (AHU → worst terminal incl. riser) and the worst storey path per storey with room/terminal and friction/fittings/inline-chain breakdown.",
       parameters: obj({ storey: str("only this storey") }) },
+    get_fan_duty: { fn: function () { return window.JarvisFan ? window.JarvisFan.report() : { error: "fan duty module not loaded" }; }, label: function () { return "Fan duty point / SFP"; },
+      description: "Fan duty point and specific fan power per AHU: airflow, external Δp (critical path + terminal + openings + reserve), internal AHU Δp breakdown, system efficiency, power, SFP per fan and flow-weighted combined SFP with DIN EN 16798-3 class and the SFP-002 verdict. Heat recovery efficiency and class.",
+      parameters: obj({}) },
     list_variants: { fn: listVariants, label: function () { return "Variants"; },
       description: "List the Design Variants (shared building, separate MEP) with the active one and their last known metrics.",
       parameters: obj({}) },
@@ -555,7 +558,7 @@
   // ---- system prompt rules ----------------------------------------------------------------------
   var RULES = [
     "TGA engineering rules (non-residential ventilation, German practice):",
-    "- Grounding: ALWAYS call the deterministic tools for numbers – airflows, Δp, shaft fill, velocities, findings, component counts, lengths and variant comparisons (get_project_summary, get_findings, get_room_details, get_shaft_analysis, get_critical_path, list_variants, compare_variants, search_library). Never estimate or invent a value; quote what the tool returned, with units. If a tool cannot answer, say so.",
+    "- Grounding: ALWAYS call the deterministic tools for numbers – airflows, Δp, shaft fill, velocities, findings, component counts, lengths and variant comparisons (get_project_summary, get_findings, get_room_details, get_shaft_analysis, get_critical_path, get_fan_duty, list_variants, compare_variants, search_library). Never estimate or invent a value; quote what the tool returned, with units. If a tool cannot answer, say so.",
     "- Standards & targets: DIN EN 16798-1 (IDA classes, outdoor air per person/m²), DIN 1946-4 where relevant, VDI 6022 hygiene (access/inspection openings, cleanable surfaces), M-LüAR / MLAR fire compartments (BSK where a duct crosses a fire-rated wall or slab, or a shaft with equal fire resistance). Velocities: main trunks 4–5 m/s, branches 2–3 m/s, risers ≤ 5–6 m/s; pressure gradient ≈ 1–2 Pa/m. Shaft fill target ≤ 75–80 % net before insulation and clearance – above that propose a second shaft or a larger shaft.",
     "- Routing & layout discipline: clean 2-level orthogonal routing – parallel ZUL/ABL lanes in the corridor, one T-off per room with an internal comb, strictly 0°/90°, no diagonal flex runs. Room terminals: minimum count, one product series per room, symmetric layout. Fixed branch order: BSK → VAV/CAV → silencer → comb → terminals.",
     "- Co-design: before trying an alternative AHU or shaft concept, propose create_variant (duplicate) so the current concept stays intact, then compare quantitatively with compare_variants. Use focus_view to show the engineer the room, shaft or storey you are talking about. Action tools change the live model (Ctrl+Z undoes; a variant switch clears undo) – say what you changed and the before/after numbers.",
