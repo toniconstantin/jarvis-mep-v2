@@ -54,6 +54,53 @@ export function planCrossings(nodes, segs, sysOf) {
   return out;
 }
 
+
+/* P42 — ceiling plenum clearance per duct piece (roadmap 2.4, Router 08).
+   need = duct outer height + 2 × insulation + hanger allowance (≈ 50 mm),
+   available = slab underside − suspended ceiling − downstand beams.
+   Insulation: the segment's own setting (Properties → Insulation), else a rough default per system. */
+export const INSUL_DEFAULT_MM = { SUP: 25, ETA: 0, ODA: 50, EHA: 50 };
+export const HANGER_M = 0.05;
+export function insulMm(code, sys) {
+  if (code != null && code !== "") {
+    const c = String(code).toLowerCase();
+    if (c === "ei30") return 40;
+    if (c === "cond") return 19;
+    const n = parseFloat(c);
+    if (isFinite(n) && n >= 0) return n;
+  }
+  return INSUL_DEFAULT_MM[sys] != null ? INSUL_DEFAULT_MM[sys] : 0;
+}
+/** Per-segment check. Returns { availM, hangerM, fails: [{ id, sys, hM, insMm, needM }], findings }. */
+export function plenumClearance(net, sysOf, sizeOf, insOf, plenum, opts) {
+  const o = opts || {};
+  const hangerM = o.hangerM != null ? +o.hangerM : HANGER_M;
+  const segs = (net && net.segs) || {};
+  const availM = Math.max(0, (plenum.voidM || 0) - (plenum.beamM || 0));
+  const fails = [];
+  for (const id in segs) {
+    const sys = sysOf(id);
+    if (sys !== "SUP" && sys !== "ETA" && sys !== "ODA" && sys !== "EHA") continue;
+    const s = sizeOf(id);
+    const hM = s && s.h > 0 ? +s.h : 0.2;
+    const ins = insulMm(insOf ? insOf(id) : null, sys);
+    const needM = hM + 2 * ins / 1000 + hangerM;
+    if (needM > availM + 0.0015) fails.push({ id, sys, hM, insMm: ins, needM });
+  }
+  const mm = v => Math.round(v * 1000);
+  const lab = s => s === "SUP" ? "ZUL" : s === "ETA" ? "ABL" : s === "ODA" ? "AUL" : "FOL";
+  const findings = [];
+  if (fails.length) {
+    const worst = fails.reduce((a, b) => (b.needM > a.needM ? b : a));
+    findings.push({
+      rule: "PLENUM-CLEAR", lvl: "warn",
+      msg: fails.length + " duct piece(s) do not fit the ceiling void: duct + insulation + " + mm(hangerM) + " mm hanger needs up to " + mm(worst.needM) + " mm, available " + mm(availM) + " mm (slab underside − ceiling" + (plenum.beamM ? " − beams " + mm(plenum.beamM) + " mm" : ", no beam data") + "). Flatten the duct (max duct height), lower the ceiling or reroute.",
+      items: fails.slice(0, 60).map(f => ({ text: lab(f.sys) + " " + mm(f.hM) + " mm + 2×" + f.insMm + " mm insulation + " + mm(hangerM) + " mm hanger = " + mm(f.needM) + " mm > " + mm(availM) + " mm", sel: f.id, seg: f.id }))
+    });
+  }
+  return { availM: +availM.toFixed(3), hangerM, fails, findings };
+}
+
 /** Usable plenum from storey levels (m): void = slab underside − suspended ceiling − beams. */
 export function plenumOf(levels, opts) {
   const o = { ...LAYER_DEFAULTS, ...(opts || {}) };
@@ -137,6 +184,10 @@ export function assignLayers(net, sysOf, sizeOf, plenum, opts) {
     const h = hOf(id), z = dz[id];
     if (z + h / 2 > plenum.top + 0.0015 || z - h / 2 < plenum.bottom - 0.0015) tooTall.push({ id, h, z });
   }
+  // P42: single-duct clearance incl. insulation + hanger (only when the caller passes insOf)
+  const clear = o.insOf ? plenumClearance(net, sysOf, sizeOf, o.insOf, plenum, { hangerM: o.hangerM }) : null;
+  const notFit = new Set(clear ? clear.fails.map(f => f.id) : []);
+  if (clear) for (let i = tooTall.length - 1; i >= 0; i--) if (notFit.has(tooTall[i].id)) tooTall.splice(i, 1);
   const tight = crossings.filter(c => (hOf(c.sup) + hOf(c.eta) + o.gapM) > plenum.usableM + 1e-6);
   if (tight.length) findings.push({
     rule: "PLENUM-CROSS", lvl: "warn",
@@ -148,12 +199,13 @@ export function assignLayers(net, sysOf, sizeOf, plenum, opts) {
     msg: tooTall.length + " duct piece(s) do not fit the ceiling void with ZUL and ABL on separate layers: needs ≥ " + mm(Math.max(...tooTall.map(t => crossing.has(t.id) ? stackM : t.h)) + o.clearTopM + o.clearBottomM + plenum.beamM) + " mm, available " + mm(plenum.voidM) + " mm (ZUL layer " + (band.SUP >= 0 ? "+" : "") + mm(band.SUP) + " mm, ABL layer " + (band.ETA >= 0 ? "+" : "") + mm(band.ETA) + " mm from the void centre).",
     items: tooTall.slice(0, 40).map(t => ({ text: (sysOf(t.id) === "SUP" ? "ZUL" : "ABL") + " h " + mm(t.h) + " mm", sel: t.id, seg: t.id }))
   });
+  if (clear) findings.push(...clear.findings);
   if (clashes.length) findings.push({
     rule: "PLENUM-CLASH", lvl: "bad",
     msg: clashes.length + " ZUL/ABL crossing(s) at the same height (3D clash). Remove the manual elevation offset or reroute.",
     items: clashes.map(c => ({ text: "clash " + c.sup + " × " + c.eta, x: c.x, y: c.y, sel: c.sup }))
   });
-  return { dz, bands: band, stackM: +stackM.toFixed(3), crossings, separated, clashes, findings, plenum };
+  return { dz, bands: band, stackM: +stackM.toFixed(3), crossings, separated, clashes, findings, plenum, clear };
 }
 
 /** 3D clashes of a layered network: crossings whose ducts overlap vertically. */
