@@ -114,12 +114,126 @@ export function plenumOf(levels, opts) {
 }
 
 /**
+ * P43 — top-of-void rule (replaces the P33 ZUL/ABL bands as the default).
+ * Every duct hangs as high as possible: top of duct = slab underside − beams − hanger allowance.
+ * Parallel ZUL and ABL runs go side by side in plan (sideBySide.js), never one over the other.
+ * Only at a real crossing does one duct locally dip under the other ("Etage"): the smaller duct,
+ * on a tie ABL. That crossing is the only place where the void needs duct A + duct B + gap + hanger.
+ * Void needed on a storey = max(largest duct + 2 × insulation + hanger, worst crossing) + beams,
+ * rounded up to 50 mm for the void proposal.
+ * opts: { mode: "top" (default) | "bands" (P33), fixedOf, insOf, hangerM, gapM }.
+ * Returns { dz, bands, stackM, crossings, separated, clashes, findings, plenum, clear, dips, parallel, need }.
+ */
+export function assignLayers(net, sysOf, sizeOf, plenum, opts) {
+  const o = { ...LAYER_DEFAULTS, ...(opts || {}) };
+  if (o.mode === "bands") return assignLayersBands(net, sysOf, sizeOf, plenum, opts);
+  const fixedOf = o.fixedOf || (() => undefined);
+  const nodes = net.nodes || {}, segs = net.segs || {};
+  const hOf = id => { const s = sizeOf(id); return s && s.h > 0 ? +s.h : 0.2; };
+  const hangerM = o.hangerM != null ? +o.hangerM : HANGER_M;
+  const insOf = o.insOf || (() => null);
+  const insM = id => insulMm(insOf(id), sysOf(id)) / 1000;
+  const hEff = id => hOf(id) + 2 * insM(id);
+  const voidM = plenum.voidM || 0, beamM = plenum.beamM || 0;
+  const topZ = voidM / 2 - beamM - hangerM;              // duct top (incl. insulation), from the void centre
+  const crossings = planCrossings(nodes, segs, sysOf);
+  const dz = {};
+  for (const id in segs) {
+    const f = fixedOf(id);
+    if (f != null && isFinite(+f)) { dz[id] = +f; continue; }
+    const s = sysOf(id);
+    dz[id] = (s === "SUP" || s === "ETA" || s === "ODA" || s === "EHA") ? +(topZ - hEff(id) / 2).toFixed(4) : 0;
+  }
+  // local dips at crossings: the smaller duct (tie: ABL) goes under the other
+  const dips = [];
+  const sepOf = c => (hEff(c.sup) + hEff(c.eta)) / 2 + o.gapM;
+  for (let pass = 0; pass < 3; pass++) {
+    for (const c of crossings) {
+      const sep = sepOf(c);
+      if (Math.abs(dz[c.sup] - dz[c.eta]) >= sep - 1e-6) continue;
+      let dip = hEff(c.sup) < hEff(c.eta) - 1e-6 ? c.sup : c.eta, keep = dip === c.sup ? c.eta : c.sup;
+      if (fixedOf(dip) != null && fixedOf(keep) == null) { const t = dip; dip = keep; keep = t; }
+      if (fixedOf(dip) != null) continue;
+      dz[dip] = +Math.min(dz[dip], dz[keep] - sep).toFixed(4);
+      if (!dips.some(d => d.id === dip)) dips.push({ id: dip, under: keep, x: c.x, y: c.y });
+    }
+  }
+  const clashes = [];
+  let separated = 0;
+  for (const c of crossings) { if (Math.abs(dz[c.sup] - dz[c.eta]) >= sepOf(c) - 1e-6) separated++; else clashes.push(c); }
+  const mm = v => Math.round(v * 1000);
+  const findings = [];
+  // single ducts (PLENUM-CLEAR)
+  const clear = plenumClearance(net, sysOf, sizeOf, insOf, plenum, { hangerM });
+  findings.push(...clear.findings);
+  // crossings: duct A + duct B + gap + hanger must fit where one dips under the other
+  const bottomZ = -voidM / 2;
+  const crossNeed = c => hEff(c.sup) + hEff(c.eta) + o.gapM + hangerM;
+  const tight = crossings.filter(c => crossNeed(c) + beamM > voidM + 1e-6);
+  if (tight.length) findings.push({
+    rule: "PLENUM-CROSS", lvl: "warn",
+    msg: tight.length + " ZUL/ABL crossing(s) do not fit: where one duct dips under the other the void needs ≥ " + mm(Math.max(...tight.map(crossNeed)) + beamM) + " mm (duct + duct + " + mm(o.gapM) + " mm gap + " + mm(hangerM) + " mm hanger), available " + mm(voidM) + " mm. Raise the ceiling void, flatten a duct or move the crossing.",
+    items: tight.map(c => ({ text: "ZUL " + mm(hOf(c.sup)) + " / ABL " + mm(hOf(c.eta)) + " mm → needs " + mm(crossNeed(c) + beamM) + " mm", x: c.x, y: c.y, sel: c.sup }))
+  });
+  const parallel = parallelOverlaps(nodes, segs, sysOf, sizeOf, { gapM: 0 });
+  if (parallel.length) findings.push({
+    rule: "PLENUM-PAR", lvl: "warn",
+    msg: parallel.length + " place(s) where ZUL and ABL run on the same line in plan (" + (+parallel.reduce((s, p) => s + p.overlapM, 0).toFixed(1)) + " m). Ducts are never stacked: put them side by side (Separate side by side) or reroute.",
+    items: parallel.slice(0, 40).map(p => ({ text: "ZUL " + p.sup + " / ABL " + p.eta + " · " + p.overlapM + " m on one line", x: p.x, y: p.y, sel: p.sup }))
+  });
+  if (clashes.length) findings.push({
+    rule: "PLENUM-CLASH", lvl: "bad",
+    msg: clashes.length + " ZUL/ABL crossing(s) at the same height (3D clash). Remove the manual elevation offset or reroute.",
+    items: clashes.map(c => ({ text: "clash " + c.sup + " × " + c.eta, x: c.x, y: c.y, sel: c.sup }))
+  });
+  let singleM = 0;
+  for (const id in segs) { const s = sysOf(id); if (s === "SUP" || s === "ETA" || s === "ODA" || s === "EHA") singleM = Math.max(singleM, hEff(id) + hangerM); }
+  const crossM = crossings.reduce((m, c) => Math.max(m, crossNeed(c)), 0);
+  const voidNeedM = Math.max(singleM, crossM) + beamM;
+  const old = assignLayersBands(net, sysOf, sizeOf, plenum, { ...(opts || {}), mode: "bands" });
+  const oldNeedM = old.stackM + LAYER_DEFAULTS.clearTopM + LAYER_DEFAULTS.clearBottomM + beamM;
+  const need = {
+    singleM: +singleM.toFixed(3), crossM: +crossM.toFixed(3), voidNeedM: +voidNeedM.toFixed(3),
+    proposeMm: Math.ceil(Math.round(voidNeedM * 1000) / 50) * 50, voidMm: mm(voidM), fits: voidNeedM <= voidM + 1e-6,
+    oldStackNeedMm: mm(oldNeedM)
+  };
+  const top = +topZ.toFixed(3);
+  return { dz, bands: { SUP: top, ETA: top }, stackM: +crossM.toFixed(3), crossings, separated, clashes, findings, plenum, clear, dips, parallel, need, mode: "top" };
+}
+
+/** Parallel ZUL/ABL pieces on one line in plan: same direction, overlapping ≥ minM, centre distance < (wA + wB)/2 + gap. */
+export function parallelOverlaps(nodes, segs, sysOf, sizeOf, opts) {
+  const o = { gapM: 0, minM: 0.3, ...(opts || {}) };
+  const rows = [];
+  for (const id in segs) {
+    const p = ends(nodes, segs[id]); if (!p) continue;
+    const sys = sysOf(id); if (sys !== "SUP" && sys !== "ETA") continue;
+    const hz = Math.abs(p[1][1] - p[0][1]) < 0.02, vt = Math.abs(p[1][0] - p[0][0]) < 0.02;
+    if (hz === vt) continue;
+    const s = sizeOf(id) || {};
+    rows.push({ id, sys, hz, c: hz ? p[0][1] : p[0][0], lo: hz ? Math.min(p[0][0], p[1][0]) : Math.min(p[0][1], p[1][1]), hi: hz ? Math.max(p[0][0], p[1][0]) : Math.max(p[0][1], p[1][1]), w: s.w > 0 ? +s.w : 0.2 });
+  }
+  const out = [];
+  const sup = rows.filter(r => r.sys === "SUP"), eta = rows.filter(r => r.sys === "ETA");
+  for (const a of sup) for (const b of eta) {
+    if (a.hz !== b.hz) continue;
+    const ov = Math.min(a.hi, b.hi) - Math.max(a.lo, b.lo);
+    if (ov < o.minM) continue;
+    const d = Math.abs(a.c - b.c), need = (a.w + b.w) / 2 + o.gapM;
+    if (d >= need - 1e-6) continue;
+    const m = (Math.max(a.lo, b.lo) + Math.min(a.hi, b.hi)) / 2;
+    out.push({ sup: a.id, eta: b.id, hz: a.hz, overlapM: +ov.toFixed(2), distM: +d.toFixed(3), needM: +need.toFixed(3), x: a.hz ? m : a.c, y: a.hz ? a.c : m });
+  }
+  return out;
+}
+
+/**
  * Assign a Z offset to every ZUL / ABL segment of one storey.
  * net: { nodes, segs }, sysOf(id) -> "SUP" | "ETA" | ..., sizeOf(id) -> { w, h } (m),
  * plenum: plenumOf(...), fixedOf(id) -> manual dz (m) or undefined.
  * Returns { dz, bands, crossings, separated, clashes, findings }.
  */
-export function assignLayers(net, sysOf, sizeOf, plenum, opts) {
+export function assignLayersBands(net, sysOf, sizeOf, plenum, opts) {
   const o = { ...LAYER_DEFAULTS, ...(opts || {}) };
   const fixedOf = o.fixedOf || (() => undefined);
   const nodes = net.nodes || {}, segs = net.segs || {};

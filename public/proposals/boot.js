@@ -6,7 +6,7 @@
    Accept = the app's own accept path (one Ctrl+Z step). Reject asks for an optional note (Corrections log).
    "Later" parks a live Jarvis preview as ops on its base; a parked or ghost proposal whose base changed
    turns stale: Accept is blocked, Recompute re-runs it on the current model. */
-import { ProposalStore, createProposal, diffOps, scopeOf, scopeHash, summarizeOps, hashState } from "./core.js?v=1";
+import { ProposalStore, createProposal, diffOps, scopeOf, scopeHash, summarizeOps, hashState } from "./core.js?v=2";
 
 const store = new ProposalStore();
 const byObj = new WeakMap();           // preview object (fe / rtState / prState) -> proposal id
@@ -130,6 +130,7 @@ function sync() {
   try { liveRt = syncGhost("rtState", g("rtState"), liveRt, rtSummary, "rt"); } catch (e) { console.warn("proposals rt", e); }
   try { livePr = syncGhost("prState", g("prState"), livePr, prSummary, "pr"); } catch (e) { console.warn("proposals pr", e); }
   try { store.refreshStale(hashNow); } catch (e) { console.warn("proposals stale", e); }
+  try { autoVoid(); } catch (e) { console.warn("void proposal", e); }
   const sig = store.items.map(p => p.id + p.status + p.summary).join("|");
   if (sig !== lastSig) { lastSig = sig; render(); }
 }
@@ -312,7 +313,7 @@ function wrapFe() {
 }
 
 // ---- panel ----------------------------------------------------------------------------------------
-const KIND_LABEL = { routing: "Routing", "auto-design": "Auto-design", sizing: "Sizing", tool: "Jarvis tool", variant: "Variant" };
+const KIND_LABEL = { void: "Ceiling void", routing: "Routing", "auto-design": "Auto-design", sizing: "Sizing", tool: "Jarvis tool", variant: "Variant" };
 const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 let collapsed = false, showDone = false, askNote = null;
 function css() {
@@ -331,7 +332,7 @@ function css() {
 function card(p) {
   const live = p.meta.live && p.status === "pending";
   const ch = p.ops && p.ops.length ? summarizeOps(cleanOps(p.ops)) : null;
-  const meta = [p.source === "jarvis" ? "from Jarvis" : "from Suggest", live ? "shown in the model" : p.status === "pending" ? "parked" : null,
+  const meta = [p.source === "jarvis" ? "from Jarvis" : p.source === "check" ? "from the plenum check" : "from Suggest", live ? "shown in the model" : p.status === "pending" ? "parked" : null,
     ch ? ch.changes + " change(s) · " + ch.areas.slice(0, 2).join(", ") : null, p.scope && p.scope.length ? "base " + (p.baseHash || "–") + " · " + p.scope.slice(0, 2).join(", ") : null,
     p.meta.replaces ? "replaces " + p.meta.replaces : null, p.meta.replacedBy ? "→ " + p.meta.replacedBy : null, p.note ? "note: " + p.note : null].filter(Boolean).join(" · ");
   let btn = "";
@@ -368,6 +369,33 @@ function onClick(e) {
   if (a === "rec") { const r = recompute(id); if (!r.ok) toast(r.error); render(); return; }
 }
 
+// ---- P43: ceiling void proposal ----------------------------------------------------------------------
+/* When the ducts of a storey physically cannot fit (top-of-void rule: largest duct + insulation + hanger,
+   or the worst crossing where one duct dips under the other), propose the minimum void, rounded up to 50 mm.
+   Accept writes settings.plenumMmBy[storey] (one undo step); Reject keeps the current void. */
+export function voidOps(storey, mm) { return [{ op: "set", path: ["settings", "plenumMmBy", storey], value: mm }]; }
+function proposeVoid(st, opts) {
+  st = st || g("G");
+  const r = window.__jmLayer && window.__jmLayer[st];
+  if (!r || !r.need) return { ok: false, error: "no layering result for " + st };
+  const cur = r.need.voidMm, mm = r.need.proposeMm;
+  if (r.need.fits || mm <= cur) return { ok: false, fits: true, summary: "Ceiling void " + st + " " + cur + " mm fits (needs " + Math.round(r.need.voidNeedM * 1000) + " mm)" };
+  const same = store.items.find(p => p.kind === "void" && (p.meta || {}).storey === st && (p.meta || {}).mm === mm && (p.status === "pending" || (p.status === "rejected" && !(opts && opts.force))));
+  if (same) return { ok: same.status === "pending", proposal: brief(same), summary: same.status === "pending" ? same.id + " already open: " + same.summary : same.id + " was rejected: the void stays " + cur + " mm" };
+  for (const p of store.items) if (p.kind === "void" && (p.meta || {}).storey === st && p.status === "pending") store.settle(p.id, "stale", "superseded");
+  const ops = voidOps(st, mm), scope = ["settings/plenumMmBy/" + st];
+  const why = r.need.crossM >= r.need.singleM ? "worst crossing needs " + Math.round(r.need.crossM * 1000) + " mm" : "largest duct + insulation + hanger needs " + Math.round(r.need.singleM * 1000) + " mm";
+  const p = store.add(createProposal({ id: nextId(), kind: "void", summary: "Raise ceiling void " + st + " " + cur + " → " + mm + " mm (" + why + ")", ops, scope, source: opts && opts.source || "jarvis", meta: { type: "parked", storey: st, mm, from: cur } }));
+  p.baseHash = hashNow(p);
+  render();
+  return { ok: true, proposal: brief(p), summary: p.id + ": " + p.summary + " – accept or reject it in the Proposals panel" };
+}
+function autoVoid() {
+  if (window.__jmNoAutoVoid || g("fe")) return;
+  const all = window.__jmLayer || {};
+  for (const st in all) { const r = all[st]; if (r && r.need && !r.need.fits) proposeVoid(st, { source: "check" }); }
+}
+
 // ---- API (Jarvis tools, tests) ----------------------------------------------------------------------
 function brief(p) {
   const ch = p.ops && p.ops.length ? summarizeOps(cleanOps(p.ops)) : null;
@@ -375,7 +403,7 @@ function brief(p) {
 }
 function list(a) { sync(); a = a || {}; const st = a.status && a.status !== "all" ? a.status : null; const items = (st ? store.list({ status: st }) : store.open()).map(brief); return { count: items.length, proposals: items, summary: items.length ? items.map(p => p.id + " " + p.kind + " " + p.status + ": " + p.summary).join("; ") : "No open proposals" }; }
 
-window.JarvisProposals = { store, sync, list, accept, reject, park, recompute, brief, hashNow, render, get items() { return store.items.map(brief); } };
+window.JarvisProposals = { proposeVoid, voidNeed: st => { const r = window.__jmLayer && window.__jmLayer[st || g("G")]; return r ? r.need : null; }, store, sync, list, accept, reject, park, recompute, brief, hashNow, render, get items() { return store.items.map(brief); } };
 
 function install() {
   if (!has("Tu") || !has("Ds") || !has("Be") || !has("mn")) return false;

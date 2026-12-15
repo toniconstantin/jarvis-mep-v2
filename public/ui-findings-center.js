@@ -173,6 +173,15 @@
       if (seg && window.__rrReroute) return { label: "Reroute", go: function () { focus(f, seg); toast("Re-routing " + seg.id + "…"); window.__rrReroute(seg.storey, seg.id); } };
       return null;
     }
+    if (/^PLENUM-PAR/.test(f.rule) && window.__jmSeparate) {
+      var stp = filterSt() || (f.sts.indexOf(activeSt()) >= 0 ? activeSt() : f.sts[0]);
+      return { label: "Separate side by side", go: function () { var r = window.__jmSeparate(stp); if (r && r.summary) toast(r.summary); } };
+    }
+    if (/^PLENUM-(CLEAR|CROSS|FIT)/.test(f.rule) && window.JarvisProposals && window.JarvisProposals.proposeVoid) {
+      var stv = filterSt() || (f.sts.indexOf(activeSt()) >= 0 ? activeSt() : f.sts[0]);
+      var nd = window.JarvisProposals.voidNeed(stv);
+      if (nd && !nd.fits) return { label: "Propose void " + nd.proposeMm + " mm", go: function () { var r = window.JarvisProposals.proposeVoid(stv, { source: "engineer", force: true }); toast(r.summary || r.error); } };
+    }
     if (/^FIRE-001/.test(f.rule) && window.fcDamperTodos) {
       var todo = []; try { todo = window.fcDamperTodos(); } catch (e) { todo = []; }
       if (todo.length) return { label: "Place " + todo.length + " BSK", go: function () { window.fcAcceptDampers(); } };
