@@ -238,6 +238,24 @@ function buildGrid(input, weights) {
       if (pointInPoly(c[0], c[1], poly)) pref[idx(ix, iy)] = 1;
     }
   }
+  // P33: cells taken by the other air system (cooperative ZUL/ABL routing)
+  const foreign = new Uint8Array(N);
+  let nForeign = 0;
+  for (const s of input.avoidSegs || []) {
+    const a = asPt(s && s.a), b = asPt(s && s.b);
+    if (!a || !b) continue;
+    const len = hypot(b[0] - a[0], b[1] - a[1]);
+    const n = Math.max(1, Math.ceil(len / (CELL * 0.5)));
+    for (let i = 0; i <= n; i++) {
+      const x = a[0] + (b[0] - a[0]) * i / n, y = a[1] + (b[1] - a[1]) * i / n;
+      const ix = Math.floor((x - minX) / CELL), iy = Math.floor((y - minY) / CELL);
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        if (!inb(ix + dx, iy + dy)) continue;
+        const id = idx(ix + dx, iy + dy);
+        if (!foreign[id]) { foreign[id] = 1; nForeign++; }
+      }
+    }
+  }
   const bucket = new Map();
   const BS = 1;
   function bkey(x, y) { return (Math.floor(x / BS) + 5000) + "," + (Math.floor(y / BS) + 5000); }
@@ -319,7 +337,7 @@ function buildGrid(input, weights) {
     return hit;
   }
   return {
-    W, H, N, minX, minY, half, R, blocked, clear, roomOf, pref, frame, walls, rooms, roomCorr, dominants,
+    W, H, N, minX, minY, half, R, blocked, clear, roomOf, pref, frame, walls, rooms, roomCorr, dominants, foreign, nForeign,
     idx, inb, cellCenter, cellAt, zoneCost, dirs, crossWall, nearWalls, weights
   };
 }
@@ -402,7 +420,12 @@ function astar(g, sx, sy, six, siy, isGoal, goalHint, targetRoom, weights) {
       const nf = g.frame[nid] || 0;
       let kink = 0;
       if (angDist90(f, nf) > 0.5 * Math.PI / 180 && angDist90(f, nf) < Math.PI / 4) kink = weights.frameKink;
-      const stepCost = travel * g.zoneCost(nid, targetRoom) + turnCost + (penAdd ? weights.penetration : 0) + kink;
+      let other = 0;
+      if (g.nForeign && g.foreign[nid]) {
+        other = travel * (weights.alongOtherPerM || 0);
+        if (!g.foreign[id]) other += weights.crossOther || 0;
+      }
+      const stepCost = travel * g.zoneCost(nid, targetRoom) + turnCost + (penAdd ? weights.penetration : 0) + kink + other;
       const ng = cur.g + stepCost;
       const nk = key(landIx, landIy, nh);
       if (ng + 1e-6 < (gScore.get(nk) ?? Infinity)) {
@@ -611,8 +634,33 @@ function pathLenTo(segments, source, term) {
   return hypot(term.x - source.x, term.y - source.y);
 }
 
+// P33: plan crossings of a segment list with the other system's segments
+function properCross(a, b, c, d) {
+  const o3 = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  const e = 1e-9;
+  const d1 = o3(c, d, a), d2 = o3(c, d, b), d3 = o3(a, b, c), d4 = o3(a, b, d);
+  return ((d1 > e && d2 < -e) || (d1 < -e && d2 > e)) && ((d3 > e && d4 < -e) || (d3 < -e && d4 > e));
+}
+
+export function crossCount(segs, avoid) {
+  if (!avoid || !avoid.length || !segs || !segs.length) return 0;
+  const B = [];
+  for (const s of avoid) { const a = asPt(s && s.a), b = asPt(s && s.b); if (a && b) B.push([a, b, Math.min(a[0], b[0]), Math.max(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[1], b[1])]); }
+  let n = 0;
+  for (const s of segs) {
+    const a = asPt(s.a), b = asPt(s.b);
+    if (!a || !b) continue;
+    const x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1]);
+    for (const q of B) {
+      if (q[3] < x0 || q[2] > x1 || q[5] < y0 || q[4] > y1) continue;
+      if (properCross(a, b, q[0], q[1])) n++;
+    }
+  }
+  return n;
+}
+
 function rawScore(m, w) {
-  return w.wLength * m.lengthM + w.wBend * m.bends + w.wPen * m.penetrations + w.wCritical * m.criticalM - w.wAccess * m.access * 10 - w.wPreferred * m.preferred * 10;
+  return w.wLength * m.lengthM + w.wBend * m.bends + w.wPen * m.penetrations + w.wCritical * m.criticalM - w.wAccess * m.access * 10 - w.wPreferred * m.preferred * 10 + (w.wCross || 0) * (m.crossOther || 0);
 }
 
 function farOutside(s, rooms) {
@@ -1262,7 +1310,8 @@ export function routeTree(input, weightOverride) {
       groups.get(t.ri).push(t);
     }
     const order = [...groups.values()].sort((a, b) => Math.max(...b.map(t => t.far)) - Math.max(...a.map(t => t.far)));
-    const laneSign = (+input.lane || 0) >= 0 ? 1 : -1;
+    const laneNum = input.lane && typeof input.lane === "object" ? (+input.lane.sign || +input.lane.y || +input.lane.x || 0) : (+input.lane || 0);
+    const laneSign = laneNum >= 0 ? 1 : -1;
     g.avoid = (input.avoidPts || []).map(asPt).filter(Boolean);
     g.joints = [];
     for (const s of segments) g.joints.push(s.a, s.b);
@@ -1278,10 +1327,17 @@ export function routeTree(input, weightOverride) {
         const tp = nearestTreePoint(cx, cy, trunkList.length ? trunkList : treeSegs, srcFree).point;
         const built = buildComb(group, ax, [tp.x, tp.y], laneSign);
         if (trunkList.length) {
+          // P33: with the other system known, take the feed that crosses it least
+          const coop = (input.avoidSegs || []).length > 0;
+          let bestX = Infinity;
           for (const c of built.cands) {
             if (!c.dir) continue;
             const r = rayToTrunk(g, c.S, c.dir, trunkList, ri);
-            if (r) { path = [c.S, r.hit]; S = c.S; comb = c.segs(); break; }
+            if (!r) continue;
+            if (!coop) { path = [c.S, r.hit]; S = c.S; comb = c.segs(); break; }
+            const segsC = c.segs();
+            const x = crossCount([{ a: c.S, b: r.hit }, ...segsC], input.avoidSegs);
+            if (x < bestX) { bestX = x; path = [c.S, r.hit]; S = c.S; comb = segsC; if (!x) break; }
           }
           if (!path) for (const c of built.cands) {
             const p = feedPath(g, c.S, trunkList, ri, built.ax);
@@ -1392,7 +1448,7 @@ export function routeTree(input, weightOverride) {
     terminals: keptTerms,
     unreachable,
     why,
-    metrics: { lengthM: metrics.lengthM, bends: metrics.bends, penetrations: metrics.penetrations, access: metrics.access, preferred: metrics.preferred, criticalM: metrics.criticalM },
+    metrics: { lengthM: metrics.lengthM, bends: metrics.bends, penetrations: metrics.penetrations, access: metrics.access, preferred: metrics.preferred, criticalM: metrics.criticalM, crossOther: crossCount(clean, input.avoidSegs) },
     _penPts: metrics.penPts,
     _dominants: g.dominants,
     trunkSegs,
@@ -1753,6 +1809,8 @@ function orthogonalEnough(result, tolDeg) {
 // parallel pair with constant spacing and never on top of each other.
 function laneShift(pts, lane, rooms) {
   if (!pts || !lane) return pts;
+  // P33: lane may be { x, y }: separate offsets for vertical and horizontal runs
+  const lx = typeof lane === "object" ? +lane.x || 0 : +lane, ly = typeof lane === "object" ? +lane.y || 0 : +lane;
   const axisOf = (a, b) => {
     const dx = b[0] - a[0], dy = b[1] - a[1];
     if (hypot(dx, dy) < 1e-6) return null;
@@ -1764,8 +1822,8 @@ function laneShift(pts, lane, rooms) {
     if (i > 0) near.add(axisOf(pts[i - 1], pts[i]));
     if (i < pts.length - 1) near.add(axisOf(pts[i], pts[i + 1]));
     let ox = 0, oy = 0;
-    if (near.has("h")) oy = lane;
-    if (near.has("v")) ox = lane;
+    if (near.has("h")) oy = ly;
+    if (near.has("v")) ox = lx;
     let q = [pts[i][0] + ox, pts[i][1] + oy];
     if (!insideAny(rooms, q[0], q[1])) q = [pts[i][0] + ox * 0.5, pts[i][1] + oy * 0.5];
     out.push(insideAny(rooms, q[0], q[1]) ? q : pts[i]);
@@ -1791,7 +1849,7 @@ export function routeVariants(input) {
   drawn.slice(0, 2).forEach((pts, i) => skeletons.push({ id: "drawn" + (i || ""), label: "Drawn main", pts, mode: "along" }));
   const central = centralSource(input);
   if (central && corr) skeletons.push({ id: "central", label: "Central riser", pts: corridorPolyline({ ...input, source: central }) || corr, mode: "corridor", source: central });
-  if (input.lane) for (const sk of skeletons) if (!/^drawn/.test(sk.id)) sk.pts = laneShift(sk.pts, +input.lane, input.rooms || []);
+  if (input.lane) for (const sk of skeletons) if (!/^drawn/.test(sk.id)) sk.pts = laneShift(sk.pts, typeof input.lane === "object" ? input.lane : +input.lane, input.rooms || []);
   const made = [];
   const soft = [];
   const dropped = input.__dropped || null;

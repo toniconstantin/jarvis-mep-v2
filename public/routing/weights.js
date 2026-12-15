@@ -14,5 +14,10 @@ export const DEFAULT_WEIGHTS = {
   wPen: 8,
   wCritical: 0.25,
   wAccess: 12,
-  wPreferred: 8
+  wPreferred: 8,
+  // P33 cooperative ZUL/ABL routing: the second system pays for crossing or
+  // running on top of the first one (A* search cost and variant score)
+  crossOther: 6,
+  alongOtherPerM: 1.5,
+  wCross: 6
 };
