@@ -256,7 +256,7 @@ export function mapIfcToBuilding(ex, opts = {}) {
       ? "IFC storey '" + s.name + "' elevation " + fmtSigned(o) + " m; slab " + SLAB_T + " m, room height " + roomH + " m from IFC; suspended ceiling at +" + ceilFromIfc.toFixed(2) + " m from IfcCovering CEILING"
       : "IFC storey '" + s.name + "' elevation " + fmtSigned(o) + " m; slab " + SLAB_T + " m, room height " + roomH + " m from IFC; suspended ceiling at +" + ceiling.toFixed(2) + " m is an ASSUMPTION (the IFC has no ceiling)";
     const levels = { OKFF: rnd(o, 3), UK_ceiling: ukCeil, UK_slab: ukSlab, ceiling_void: rnd(ukSlab - ukCeil, 3), slab_thickness: SLAB_T, note };
-    if (fixed) F("warn", "IFC-LEVELS", "Storey " + sid + ": the storey height is too small for a " + ceiling.toFixed(2) + " m ceiling; ceiling set to 85 % of the clear height.");
+    if (fixed) F("warn", "IFC-STOREY-HEIGHT", "Storey " + sid + ": the storey height is too small for a " + ceiling.toFixed(2) + " m ceiling; ceiling set to 85 % of the clear height.");
 
     // door records
     const doorRecs = [];
@@ -304,7 +304,9 @@ export function mapIfcToBuilding(ex, opts = {}) {
   const sum = result.reduce((n, r) => n + r.block.walls.length, 0);
   if (result.length && !sum) F("warn", "IFC-NO-WALLS", "No walls found; the plan shows rooms only.");
 
-  const name = opts.name || fixName(ex.buildingName || ex.projectName || (ex.fileName || "Building").replace(/\.ifc$/i, ""));
+  // authoring-tool placeholders ("Project Number", "Building", "Default") are not names: fall back to the file name
+  const real = (n) => (n && !/^(project (name|number)|building( name)?|default|unnamed|untitled|gebäude|projekt(name|nummer)?)$/i.test(String(n).trim()) ? n : "");
+  const name = opts.name || fixName(real(ex.buildingName) || real(ex.projectName) || (ex.fileName || "Building").replace(/\.ifc$/i, ""));
   for (const r of result) r.block.project = name;
   const building = result.length ? {
     schema: SCHEMA, name,

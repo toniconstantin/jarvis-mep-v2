@@ -38,7 +38,7 @@
     "#ifc-imp .tot{font-size:14px;margin:4px 0 8px}#ifc-imp .tot b{font-size:15px}",
     "#ifc-drop{position:fixed;inset:0;z-index:100003;background:rgba(47,125,225,.18);border:3px dashed #2f7de1;display:none;align-items:center;justify-content:center;pointer-events:none;font:600 20px ui-sans-serif,system-ui,sans-serif;color:#0f3f7a}",
     "#ifc-drop.on{display:flex}#ifc-drop span{background:#fff;padding:14px 22px;border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.2)}",
-    "#ifc-banner{position:fixed;left:50%;top:52px;transform:translateX(-50%);z-index:9000;background:#fff;color:#1c2733;border:1px solid #cfe0f5;border-left:4px solid #2fa84f;border-radius:10px;padding:7px 10px;box-shadow:0 8px 24px rgba(0,0,0,.15);font:12.5px/1.4 ui-sans-serif,system-ui,sans-serif;display:flex;gap:8px;align-items:center;max-width:calc(100% - 40px)}",
+    "#ifc-banner{position:fixed;left:50%;top:96px;transform:translateX(-50%);z-index:9000;background:#fff;color:#1c2733;border:1px solid #cfe0f5;border-left:4px solid #2fa84f;border-radius:10px;padding:7px 10px;box-shadow:0 8px 24px rgba(0,0,0,.15);font:12.5px/1.4 ui-sans-serif,system-ui,sans-serif;display:flex;gap:8px;align-items:center;max-width:calc(100% - 40px)}",
     "#ifc-banner button{padding:4px 9px;border-radius:7px;border:1px solid #d5dbe3;background:#fff;font:inherit;font-weight:600;cursor:pointer}#ifc-banner button.x{border:0;font-size:15px;padding:2px 6px}"
   ].join("");
   document.documentElement.appendChild(css);
@@ -198,12 +198,13 @@
   }
 
   function accept(b, rep) {
+    b.importReport = { file: rep.fileName || "", at: new Date().toISOString(), findings: (rep.findings || []).slice(0, 50) };
     var text = JSON.stringify(b);
     var p = window.__previewBuildingText ? window.__previewBuildingText(text) : { ok: false, error: "App not ready" };
     if (!p.ok) { toast(p.error); return; }
     var prevB = null, prevP = null;
     try { prevB = localStorage.getItem(KEY); } catch (e) { prevB = null; }
-    try { if (window.__BUILDING && typeof projBlob === "function") prevP = projBlob(); } catch (e2) { prevP = null; }
+    try { if (window.__BUILDING && typeof projBlob === "function") prevP = projBlob(); if (prevP && typeof prevP !== "string") prevP = JSON.stringify(prevP); } catch (e2) { prevP = null; }
     var undo = { at: Date.now(), prevBuilding: prevB, prevName: window.__BUILDING ? window.__BUILDING.name : "", prevProject: prevP, name: b.name };
     if (!ssSet(UNDO, JSON.stringify(undo))) { undo.prevProject = null; undo.projectDropped = true; ssSet(UNDO, JSON.stringify(undo)); }
     var same = !!(window.__BUILDING && p.building && window.__BUILDING.id === p.building.id);
@@ -261,6 +262,45 @@
     $("ifc-b-f").onclick = showReport;
     if ($("ifc-b-u")) $("ifc-b-u").onclick = undoImport;
     $("ifc-b-x").onclick = function () { el.remove(); ssDel(DONE); };
+  }
+
+  /* ---------- Findings center: IFC import findings join jarvis checks (xI) ---------- */
+  function storedFindings() {
+    try {
+      var d = JSON.parse(localStorage.getItem(KEY) || "null");
+      var f = d && d.importReport && d.importReport.findings;
+      return Array.isArray(f) ? f.filter(function (x) { return x && x.sev !== "info"; }) : [];
+    } catch (e) { return []; }
+  }
+  function hookChecks() {
+    if (typeof xI !== "function") return false;
+    if (xI.__ifc) return true;
+    var list = storedFindings();
+    if (!list.length) return true;
+    var orig = xI;
+    var wrapped = function () {
+      var t = orig.apply(this, arguments);
+      try {
+        if (Array.isArray(t)) list.forEach(function (x) { t.push({ lvl: x.sev === "error" ? "bad" : "warn", msg: "IFC import · " + x.code + ": " + x.text }); });
+      } catch (e) { /* ignore */ }
+      return t;
+    };
+    wrapped.__ifc = 1;
+    window.xI = wrapped;
+    try { if (typeof window.__kcRenderChecks === "function") window.__kcRenderChecks(); } catch (e2) { /* ignore */ }
+    return true;
+  }
+  function addStartDialogButton() {
+    var dlg = document.getElementById("startdlg");
+    var ban = document.getElementById("ifc-banner");
+    if (ban) { var r = dlg && dlg.getBoundingClientRect(); ban.style.display = r && r.width > 0 && getComputedStyle(dlg).display !== "none" ? "none" : ""; }
+    var imp = document.querySelector("#startdlg #sd-imp");
+    if (!imp || document.getElementById("sd-ifc")) return;
+    var b = imp.cloneNode(false);
+    b.id = "sd-ifc";
+    b.innerHTML = "<b>Import IFC\u2026</b><small>Reads an .ifc in this browser. Preview first; the project is kept as a checkpoint.</small>";
+    b.onclick = function (ev) { ev.preventDefault(); ev.stopPropagation(); pick(); };
+    imp.parentNode.insertBefore(b, imp);
   }
 
   function pick() {
@@ -327,6 +367,10 @@
     banner();
     var tries = 0;
     (function again() { if (addMenuItems() || ++tries > 40) return; setTimeout(again, 250); })();
+    var tc = 0;
+    (function hk() { if (hookChecks() || ++tc > 80) return; setTimeout(hk, 250); })();
+    try { new MutationObserver(addStartDialogButton).observe(document.body, { childList: true, subtree: true }); } catch (e) { /* ignore */ }
+    addStartDialogButton();
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
   else boot();
