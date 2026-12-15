@@ -1,4 +1,4 @@
-import { DEFAULT_WEIGHTS } from "./weights.js";
+import { DEFAULT_WEIGHTS } from "./weights.js?v=2";
 
 export { DEFAULT_WEIGHTS };
 
@@ -249,11 +249,39 @@ function buildGrid(input, weights) {
     for (let i = 0; i <= n; i++) {
       const x = a[0] + (b[0] - a[0]) * i / n, y = a[1] + (b[1] - a[1]) * i / n;
       const ix = Math.floor((x - minX) / CELL), iy = Math.floor((y - minY) / CELL);
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      // P44: the band covers the side-by-side spacing, so a parallel run at less than sideBySideM pays alongOtherPerM
+      const R = Math.max(1, Math.round(((input.sepM || (input.weights && input.weights.sideBySideM) || DEFAULT_WEIGHTS.sideBySideM || 0.5) - 0.05) / CELL));
+      for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
         if (!inb(ix + dx, iy + dy)) continue;
         const id = idx(ix + dx, iy + dy);
         if (!foreign[id]) { foreign[id] = 1; nForeign++; }
       }
+    }
+  }
+  // P44: hard occupancy. Every already-routed duct (other system, or another run of the same system) takes its
+  // width + clearance (≈100 mm) + this duct's half width. Travel ALONG it there is forbidden; crossing it
+  // perpendicular is allowed (crossing cost). Bits = 12 direction bins of 15° (mod 180°).
+  const occ = new Uint16Array(N);
+  let nOcc = 0;
+  const occClear = input.occClearM != null ? +input.occClearM : 0.1;
+  for (const s of (input.avoidSegs || []).concat(input.occupiedSegs || [])) {
+    const a = asPt(s && s.a), b = asPt(s && s.b);
+    if (!a || !b) continue;
+    const dx = b[0] - a[0], dy = b[1] - a[1], len = hypot(dx, dy);
+    if (len < 0.05) continue;
+    const ang = ((Math.atan2(dy, dx) % Math.PI) + Math.PI) % Math.PI;
+    const bit = 1 << (Math.round(ang / (Math.PI / 12)) % 12);
+    const bandM = (s.w > 0 ? +s.w : 0.3) / 2 + occClear + half;
+    const ux = dx / len, uy = dy / len, nx = -uy, ny = ux;
+    const nA = Math.max(1, Math.ceil(len / (CELL * 0.5))), nB = Math.max(1, Math.ceil(bandM / (CELL * 0.5)));
+    for (let i = 0; i <= nA; i++) for (let j = -nB; j <= nB; j++) {
+      const t = i / nA, o = (j / nB) * bandM;
+      const x = a[0] + dx * t + nx * o, y = a[1] + dy * t + ny * o;
+      const ix = Math.floor((x - minX) / CELL), iy = Math.floor((y - minY) / CELL);
+      if (!inb(ix, iy)) continue;
+      const id = idx(ix, iy);
+      if (!occ[id]) nOcc++;
+      occ[id] |= bit;
     }
   }
   const bucket = new Map();
@@ -337,7 +365,7 @@ function buildGrid(input, weights) {
     return hit;
   }
   return {
-    W, H, N, minX, minY, half, R, blocked, clear, roomOf, pref, frame, walls, rooms, roomCorr, dominants, foreign, nForeign,
+    W, H, N, minX, minY, half, R, blocked, clear, roomOf, pref, frame, walls, rooms, roomCorr, dominants, foreign, nForeign, occ, nOcc, occSoft: false, occFallback: [],
     idx, inb, cellCenter, cellAt, zoneCost, dirs, crossWall, nearWalls, weights
   };
 }
@@ -365,7 +393,25 @@ function nearestFree(g, x, y, max = 1.6) {
 }
 function xy(g, ix, iy) { const p = g.cellCenter(ix, iy); return { x: p[0], y: p[1] }; }
 
+/** P44: A* with hard occupancy; only when nothing is found, once more with occupied parallel cells at a very
+ *  high cost (occupiedPerM). Every such fallback is recorded in g.occFallback (→ result.occupancyFallback). */
 function astar(g, sx, sy, six, siy, isGoal, goalHint, targetRoom, weights) {
+  const r = astarCore(g, sx, sy, six, siy, isGoal, goalHint, targetRoom, weights);
+  if (r || !g.nOcc || g.occSoft) return r;
+  g.occSoft = true;
+  let r2 = null;
+  try { r2 = astarCore(g, sx, sy, six, siy, isGoal, goalHint, targetRoom, weights); } finally { g.occSoft = false; }
+  if (r2) g.occFallback.push({ x: +sx.toFixed(2), y: +sy.toFixed(2), room: targetRoom >= 0 && g.rooms[targetRoom] ? g.rooms[targetRoom].id || null : null });
+  return r2;
+}
+function occParallel(g, id, d) {
+  const m = g.occ[id];
+  if (!m) return false;
+  const ang = ((Math.atan2(d[1], d[0]) % Math.PI) + Math.PI) % Math.PI;
+  const b = Math.round(ang / (Math.PI / 12)) % 12;
+  return !!(m & ((1 << b) | (1 << ((b + 1) % 12)) | (1 << ((b + 11) % 12))));
+}
+function astarCore(g, sx, sy, six, siy, isGoal, goalHint, targetRoom, weights) {
   const key = (ix, iy, h) => (iy * g.W + ix) * 4 + h;
   const gScore = new Map();
   const parent = new Map();
@@ -421,6 +467,10 @@ function astar(g, sx, sy, six, siy, isGoal, goalHint, targetRoom, weights) {
       let kink = 0;
       if (angDist90(f, nf) > 0.5 * Math.PI / 180 && angDist90(f, nf) < Math.PI / 4) kink = weights.frameKink;
       let other = 0;
+      if (g.nOcc && occParallel(g, nid, d)) {
+        if (!g.occSoft) continue;                         // hard: never run along an occupied duct
+        other += travel * (weights.occupiedPerM || 200);   // fallback only
+      }
       if (g.nForeign && g.foreign[nid]) {
         other = travel * (weights.alongOtherPerM || 0);
         if (!g.foreign[id]) other += weights.crossOther || 0;
@@ -1441,6 +1491,11 @@ export function routeTree(input, weightOverride) {
   // terminal (they ran into the other shaft's wing and doubled its trunk).
   clean = pruneDeadEnds(clean, keptTerms, srcFree, source);
   clean = orthoFix(clean, g, input);
+  // P44: router-native side by side. Same-system doubled branches become one trunk with a tee, and runs on the
+  // other system's plan line move sideways to the side-by-side spacing (jog at terminals / the source).
+  const fixedPts = keptTerms.map(t => [t.x, t.y]).concat([[source.x, source.y], [srcFree.x, srcFree.y]]);
+  const sbs = { merged: mergeDoubled(clean, fixedPts), runs: 0, jogs: 0, left: 0 };
+  if ((input.avoidSegs || []).length && input.sideBySide !== false) Object.assign(sbs, laneApart(clean, input.avoidSegs, { sepM: input.sepM || weights.sideBySideM || 0.5, fixedPts, rooms: input.rooms || [], laneSign: (input.lane && typeof input.lane === "object" ? +input.lane.sign : +input.lane) || 1 }));
   const linked = keptTerms.length > 0 && parted.srcDist < 2.5 && keptTerms.length >= Math.ceil(Math.max(terminals.length, 1) * 0.6);
   const metrics = metricsOf(clean, keptTerms, source, g, input.preferred);
   return {
@@ -1453,7 +1508,9 @@ export function routeTree(input, weightOverride) {
     _penPts: metrics.penPts,
     _dominants: g.dominants,
     trunkSegs,
-    linked: !!linked
+    linked: !!linked,
+    occupancyFallback: g.occFallback.slice(),
+    sideBySide: sbs
   };
 }
 
@@ -2117,4 +2174,114 @@ export function runSelfTest() {
   const ortho = orthoToWalls(r4, s4.input);
   out.push({ name: "rotated L + wing", pass: r4.unreachable.length === 0 && ortho && r4.terminals.length === 4, detail: `reached ${r4.terminals.length}, orthogonal ${ortho}, unreachable ${r4.unreachable.join(",")}` });
   return out;
+}
+
+// ---- P44: router-native side by side ----------------------------------------------------------------
+const pk = p => (+p[0]).toFixed(3) + "," + (+p[1]).toFixed(3);
+const axisOfSeg = s => { const dx = s.b[0] - s.a[0], dy = s.b[1] - s.a[1]; if (hypot(dx, dy) < 0.05) return null; return Math.abs(dy) < 0.02 ? "h" : Math.abs(dx) < 0.02 ? "v" : null; };
+const lineC = (s, ax) => ax === "h" ? (s.a[1] + s.b[1]) / 2 : (s.a[0] + s.b[0]) / 2;
+const spanOf = (s, ax) => ax === "h" ? [Math.min(s.a[0], s.b[0]), Math.max(s.a[0], s.b[0])] : [Math.min(s.a[1], s.b[1]), Math.max(s.a[1], s.b[1])];
+const isFixed = (p, fixedPts) => fixedPts.some(f => f && hypot(f[0] - p[0], f[1] - p[1]) < 0.03);
+
+/** Two pieces of one route leaving one point in the same direction on one line: the longer one is re-hung on the
+ *  far end of the shorter one (one trunk + tee). Far ends that are terminals/the source are left alone. Edits in place. */
+export function mergeDoubled(segs, fixedPts) {
+  let n = 0;
+  for (let it = 0; it < 60; it++) {
+    const at = new Map();
+    segs.forEach((s, i) => { for (const p of [s.a, s.b]) { const k = pk(p); if (!at.has(k)) at.set(k, []); at.get(k).push(i); } });
+    let hit = null;
+    outer: for (const [k, list] of at) {
+      for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+        const A = segs[list[i]], B = segs[list[j]];
+        const P = pk(A.a) === k ? A.a : A.b;
+        const fa = pk(A.a) === k ? A.b : A.a, fb = pk(B.a) === k ? B.b : B.a;
+        const va = [fa[0] - P[0], fa[1] - P[1]], vb = [fb[0] - P[0], fb[1] - P[1]];
+        const la = hypot(...va), lb = hypot(...vb);
+        if (la < 0.05 || lb < 0.05) continue;
+        if ((va[0] * vb[0] + va[1] * vb[1]) / (la * lb) < 0.999) continue;
+        if (Math.abs(va[0] * vb[1] - va[1] * vb[0]) / Math.max(la, lb) > 0.02) continue;
+        const [L, far] = la <= lb ? [B, fa] : [A, fb];
+        if (Math.abs(la - lb) < 0.02) continue;
+        if (isFixed(far, fixedPts || [])) continue;
+        hit = { L, P, far }; break outer;
+      }
+    }
+    if (!hit) break;
+    if (pk(hit.L.a) === pk(hit.P)) hit.L.a = hit.far.slice(); else hit.L.b = hit.far.slice();
+    n++;
+  }
+  return n;
+}
+
+/** Runs of this route that lie on a plan line of the other system (avoid) closer than sepM (centre to centre)
+ *  are moved sideways to sepM. Free points move (perpendicular branches stretch); terminals and the source keep
+ *  their place and get a jog piece. A shift that would leave the rooms is tried on the other side, else skipped.
+ *  Edits segs in place. Returns { runs, jogs, left }. */
+export function laneApart(segs, avoid, opts) {
+  const o = { sepM: 0.5, minM: 0.3, passes: 3, fixedPts: [], rooms: [], laneSign: 1, ...(opts || {}) };
+  const av = (avoid || []).map(t => ({ a: asPt(t.a), b: asPt(t.b) })).filter(t => t.a && t.b).map(t => ({ ...t, ax: axisOfSeg(t) })).filter(t => t.ax);
+  let runs = 0, jogs = 0;
+  const overlapsOf = s => {
+    const ax = axisOfSeg(s); if (!ax) return [];
+    const c = lineC(s, ax), [lo, hi] = spanOf(s, ax), out = [];
+    for (const t of av) {
+      if (t.ax !== ax) continue;
+      const [tl, th] = spanOf(t, ax), ov = Math.min(hi, th) - Math.max(lo, tl);
+      if (ov < o.minM) continue;
+      const d = Math.abs(c - lineC(t, ax));
+      if (d < o.sepM - 1e-3) out.push({ ov, tc: lineC(t, ax), d });
+    }
+    return out;
+  };
+  const inRooms = p => !o.rooms.length || insideAny(o.rooms, p[0], p[1]);
+  for (let pass = 0; pass < o.passes; pass++) {
+    let moved = false;
+    const done = new Set();
+    for (let i = 0; i < segs.length; i++) {
+      if (done.has(i)) continue;
+      const s0 = segs[i], ov0 = overlapsOf(s0);
+      if (!ov0.length) continue;
+      const ax = axisOfSeg(s0), c0 = lineC(s0, ax);
+      // the run: connected pieces on the same line
+      const run = new Set([i]), st = [i];
+      while (st.length) {
+        const s = segs[st.pop()];
+        for (let j = 0; j < segs.length; j++) {
+          if (run.has(j)) continue;
+          const q = segs[j];
+          if (axisOfSeg(q) !== ax || Math.abs(lineC(q, ax) - c0) > 0.01) continue;
+          const ks = [pk(s.a), pk(s.b)];
+          if (ks.includes(pk(q.a)) || ks.includes(pk(q.b))) { run.add(j); st.push(j); }
+        }
+      }
+      let need = 0, vote = 0;
+      for (const j of run) for (const x of overlapsOf(segs[j])) { need = Math.max(need, o.sepM - x.d); vote += (c0 - x.tc === 0 ? o.laneSign * 1e-3 : Math.sign(c0 - x.tc)) * x.ov; }
+      for (const j of run) done.add(j);
+      if (need <= 1e-3) continue;
+      const pts = new Map();
+      for (const j of run) for (const p of [segs[j].a, segs[j].b]) pts.set(pk(p), p.slice());
+      const tryShift = sh => [...pts.values()].every(p => inRooms(ax === "h" ? [p[0], p[1] + sh] : [p[0] + sh, p[1]]));
+      let dir = vote >= 0 ? 1 : -1, shift = dir * need;
+      if (!tryShift(shift)) {
+        // other side: past the other line by sepM
+        const tc = overlapsOf(s0)[0].tc, alt = (tc - dir * o.sepM) - c0;
+        if (tryShift(alt)) shift = alt; else if (tryShift(shift / 2) && need / 2 > 0.05) shift = shift / 2; else continue;
+      }
+      shift = +shift.toFixed(3);
+      for (const [k, p] of pts) {
+        const np = ax === "h" ? [p[0], +(p[1] + shift).toFixed(3)] : [+(p[0] + shift).toFixed(3), p[1]];
+        const others = segs.map((q, j) => j).filter(j => !run.has(j) && (pk(segs[j].a) === k || pk(segs[j].b) === k));
+        const free = !isFixed(p, o.fixedPts) && others.every(j => { const a2 = axisOfSeg(segs[j]); return a2 && a2 !== ax; });
+        if (free) {
+          for (const j of others) { if (pk(segs[j].a) === k) segs[j].a = np.slice(); else segs[j].b = np.slice(); }
+        } else { segs.push({ a: p.slice(), b: np.slice(), pen: 0 }); jogs++; }
+        for (const j of run) { if (pk(segs[j].a) === k) segs[j].a = np.slice(); if (pk(segs[j].b) === k) segs[j].b = np.slice(); }
+      }
+      runs++; moved = true;
+    }
+    if (!moved) break;
+  }
+  const left = segs.reduce((n, s) => n + (overlapsOf(s).length ? 1 : 0), 0);
+  return { runs, jogs, left };
 }

@@ -164,18 +164,32 @@ export function assignLayers(net, sysOf, sizeOf, plenum, opts) {
   const mm = v => Math.round(v * 1000);
   const findings = [];
   // single ducts (PLENUM-CLEAR)
-  const clear = plenumClearance(net, sysOf, sizeOf, insOf, plenum, { hangerM });
+  // P44: ducts in plant / AHU / technical rooms and shafts do not size the ceiling void (no suspended ceiling there)
+  const exOf = o.excludeOf || (() => null);
+  const excluded = {};
+  for (const id in segs) { const r = exOf(id); if (r) (excluded[r] = excluded[r] || []).push(id); }
+  const isEx = id => !!exOf(id);
+  const segsIn = {};
+  for (const id in segs) if (!isEx(id)) segsIn[id] = segs[id];
+  const clear = plenumClearance({ nodes, segs: segsIn }, sysOf, sizeOf, insOf, plenum, { hangerM });
   findings.push(...clear.findings);
   // crossings: duct A + duct B + gap + hanger must fit where one dips under the other
   const bottomZ = -voidM / 2;
   const crossNeed = c => hEff(c.sup) + hEff(c.eta) + o.gapM + hangerM;
-  const tight = crossings.filter(c => crossNeed(c) + beamM > voidM + 1e-6);
+  const crossIn = crossings.filter(c => !isEx(c.sup) && !isEx(c.eta));
+  const tight = crossIn.filter(c => crossNeed(c) + beamM > voidM + 1e-6);
   if (tight.length) findings.push({
     rule: "PLENUM-CROSS", lvl: "warn",
     msg: tight.length + " ZUL/ABL crossing(s) do not fit: where one duct dips under the other the void needs ≥ " + mm(Math.max(...tight.map(crossNeed)) + beamM) + " mm (duct + duct + " + mm(o.gapM) + " mm gap + " + mm(hangerM) + " mm hanger), available " + mm(voidM) + " mm. Raise the ceiling void, flatten a duct or move the crossing.",
     items: tight.map(c => ({ text: "ZUL " + mm(hOf(c.sup)) + " / ABL " + mm(hOf(c.eta)) + " mm → needs " + mm(crossNeed(c) + beamM) + " mm", x: c.x, y: c.y, sel: c.sup }))
   });
-  const parallel = parallelOverlaps(nodes, segs, sysOf, sizeOf, { gapM: 0 });
+  const parallel = parallelOverlaps(nodes, segs, sysOf, sizeOf, { gapM: 0 }).filter(p => !isEx(p.sup) && !isEx(p.eta));
+  const exRooms = Object.keys(excluded);
+  if (exRooms.length) findings.push({
+    rule: "PLENUM-PLANT", lvl: "info",
+    msg: exRooms.reduce((n, r) => n + excluded[r].length, 0) + " duct piece(s) in plant / technical rooms (" + exRooms.join(", ") + ") are not counted for the ceiling void: no suspended ceiling there, lay out the plant room separately.",
+    items: exRooms.map(r => ({ text: r + " · " + excluded[r].length + " piece(s)", sel: excluded[r][0] }))
+  });
   if (parallel.length) findings.push({
     rule: "PLENUM-PAR", lvl: "warn",
     msg: parallel.length + " place(s) where ZUL and ABL run on the same line in plan (" + (+parallel.reduce((s, p) => s + p.overlapM, 0).toFixed(1)) + " m). Ducts are never stacked: put them side by side (Separate side by side) or reroute.",
@@ -187,15 +201,16 @@ export function assignLayers(net, sysOf, sizeOf, plenum, opts) {
     items: clashes.map(c => ({ text: "clash " + c.sup + " × " + c.eta, x: c.x, y: c.y, sel: c.sup }))
   });
   let singleM = 0;
-  for (const id in segs) { const s = sysOf(id); if (s === "SUP" || s === "ETA" || s === "ODA" || s === "EHA") singleM = Math.max(singleM, hEff(id) + hangerM); }
-  const crossM = crossings.reduce((m, c) => Math.max(m, crossNeed(c)), 0);
+  for (const id in segs) { if (isEx(id)) continue; const s = sysOf(id); if (s === "SUP" || s === "ETA" || s === "ODA" || s === "EHA") singleM = Math.max(singleM, hEff(id) + hangerM); }
+  const crossM = crossIn.reduce((m, c) => Math.max(m, crossNeed(c)), 0);
   const voidNeedM = Math.max(singleM, crossM) + beamM;
   const old = assignLayersBands(net, sysOf, sizeOf, plenum, { ...(opts || {}), mode: "bands" });
   const oldNeedM = old.stackM + LAYER_DEFAULTS.clearTopM + LAYER_DEFAULTS.clearBottomM + beamM;
   const need = {
     singleM: +singleM.toFixed(3), crossM: +crossM.toFixed(3), voidNeedM: +voidNeedM.toFixed(3),
     proposeMm: Math.ceil(Math.round(voidNeedM * 1000) / 50) * 50, voidMm: mm(voidM), fits: voidNeedM <= voidM + 1e-6,
-    oldStackNeedMm: mm(oldNeedM)
+    oldStackNeedMm: mm(oldNeedM),
+    excluded: exRooms.reduce((n, r) => n + excluded[r].length, 0), excludedRooms: exRooms
   };
   const top = +topZ.toFixed(3);
   return { dz, bands: { SUP: top, ETA: top }, stackM: +crossM.toFixed(3), crossings, separated, clashes, findings, plenum, clear, dips, parallel, need, mode: "top" };
@@ -330,4 +345,44 @@ export function clashes3d(net, sysOf, sizeOf, dzOf, gapM = 0) {
     if (Math.abs((dzOf(c.sup) || 0) - (dzOf(c.eta) || 0)) < (ha + hb) / 2 + gapM - 1e-6) out.push(c);
   }
   return out;
+}
+
+// ---- P44: plant rooms do not size the ceiling void ----------------------------------------------------
+export const PLANT_NAME_RE = /techni|lüftungszentrale|luftungszentrale|zentrale|plant|hlk|rlt|ahu|lüftung|schacht|shaft|heizraum|maschinen/i;
+function inPoly(x, y, poly) {
+  let c = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i], b = poly[j];
+    if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c;
+  }
+  return c;
+}
+/** Plant / AHU / technical rooms of a storey: DIN 277 TF (technical area), a plant-like name, an explicit
+ *  room.plant flag, or the room the AHU (source node) stands in. Returns [{ room, why }]. */
+export function plantRoomsOf(rooms, sourcePts) {
+  const out = [];
+  for (const r of rooms || []) {
+    if (!r || !(r.pts || []).length) continue;
+    let why = null;
+    if (r.plant === true) why = "marked as plant room";
+    else if (/^TF/i.test(String(r.din || ""))) why = "DIN 277 " + r.din;
+    else if (PLANT_NAME_RE.test(String(r.name || "") + " " + String(r.type || ""))) why = "name";
+    else if ((sourcePts || []).some(p => inPoly(p[0], p[1], r.pts))) why = "AHU room";
+    if (r.plant === false) why = null;
+    if (why) out.push({ room: r, why });
+  }
+  return out;
+}
+/** excludeOf for assignLayers: a duct piece whose midpoint lies in a plant room → that room's label. */
+export function plantExcludeOf(net, rooms, sourcePts) {
+  const plants = plantRoomsOf(rooms, sourcePts);
+  if (!plants.length) return () => null;
+  const memo = {};
+  return id => {
+    if (id in memo) return memo[id];
+    const s = net.segs[id], a = s && net.nodes[s.a], b = s && net.nodes[s.b];
+    let hit = null;
+    if (a && b) { const x = (a.x + b.x) / 2, y = (a.y + b.y) / 2; const p = plants.find(q => inPoly(x, y, q.room.pts)); if (p) hit = (p.room.no ? p.room.no + " " : "") + (p.room.name || p.room.id); }
+    return (memo[id] = hit);
+  };
 }
