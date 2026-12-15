@@ -412,9 +412,28 @@
   function routeStorey(a) {
     a = a || {};
     var st = a.storey ? normSt(a.storey) : activeSt(); if (st === undefined) return Promise.resolve(badStorey(a.storey));
-    if (a.accept === false) { var r = rsStart({ storey: st, fromChat: true }); return Promise.resolve(r || { posted: true, preview: true, summary: "Route storey preview on " + st + " – the engineer accepts or rejects the cards" }); }
     if (typeof rsStart !== "function") return Promise.resolve({ error: "router not available" });
     try { if (typeof fe !== "undefined" && fe && fe.kind === "model") return Promise.resolve({ error: "accept or reject the open Jarvis preview first" }); } catch (e) {}
+    // P42: Jarvis only proposes. Accepting is the engineer's (Proposals panel) or accept_proposal on the engineer's explicit word.
+    // _autoAccept is an internal switch for automated checks only (not in the tool schema).
+    if (a._autoAccept !== true) {
+      try { rsStart({ storey: st, fromChat: true }); } catch (e) { return Promise.resolve({ error: "route failed: " + e.message }); }
+      var t0 = Date.now();
+      return new Promise(function (res) {
+        (function poll() {
+          var ready = false;
+          try { ready = !!(rtState && rtState.kind === "storey" && rtState.jobs && rtState.jobs.length && rtState.jobs.every(function (j) { return j.variants && j.variants.length; })); } catch (e) {}
+          if (ready) {
+            var P = window.JarvisProposals; try { P && P.sync(); } catch (e) {}
+            var open = P ? P.list({ status: "pending" }).proposals.filter(function (p) { return p.kind === "routing" && p.live; }) : [];
+            var pr = open[open.length - 1] || null;
+            return res({ storey: st, proposed: true, proposal: pr, summary: (pr ? pr.id + ": " + pr.summary : "Route storey preview on " + st) + " – proposed, not applied. The engineer accepts or rejects it in the Proposals panel" + (pr ? " (or tells you to accept_proposal " + pr.id + ")" : "") + ". On a storey that already has ducts, accepting replaces each zone's old run." });
+          }
+          if (Date.now() - t0 > 180000) return res({ storey: st, error: "router timeout" });
+          setTimeout(poll, 500);
+        })();
+      });
+    }
     var m0 = liveMetrics();
     return routeOne(st).then(function (x) {
       return settle(1500).then(function () {
@@ -426,6 +445,15 @@
     });
   }
   function routeAll(a) {
+    a = a || {};
+    if (a._autoAccept !== true) {
+      // P42: no bulk accept from the chat. Propose storey by storey; the engineer accepts each proposal.
+      var first = activeSt() || storeyList()[0];
+      return routeStorey({ storey: first }).then(function (x) {
+        x.summary = (x.summary || "") + " Routing all storeys goes one proposal at a time: after the engineer decides on " + first + ", call route_storey for the next storey (" + storeyList().filter(function (s) { return s !== first; }).join(", ") + ").";
+        return x;
+      });
+    }
     var sts = storeyList(), m0 = liveMetrics(), out = [], home = activeSt();
     var p = Promise.resolve();
     sts.forEach(function (st) { p = p.then(function () { return routeOne(st).then(function (x) { out.push(x); return settle(800); }); }); });
@@ -527,14 +555,26 @@
       description: "Run the terminal auto-placement (minimum count, one product series per room, symmetric ZUL/ABL) for rooms without terminals on one storey or all storeys, and accept it.",
       parameters: obj({ storey: str("storey id or 'all' (default all)") }) },
     route_storey: { fn: routeStorey, action: true, label: function (a) { return "Route " + (a.storey || activeSt() || "storey"); },
-      description: "Route one storey with the clean 2-level orthogonal router from the existing shafts/AHUs (ZUL and ABL). accept=true (default) accepts all cards and returns before/after metrics; accept=false only opens the preview cards for the engineer.",
-      parameters: obj({ storey: str("storey id (default: active)"), accept: bool("accept the result (default true)") }) },
+      description: "Propose a route for one storey with the clean 2-level orthogonal router from the existing shafts/AHUs (ZUL and ABL). Never applies it: the result is a routing proposal (id) the engineer accepts or rejects. On a storey that already has ducts the proposal replaces each zone's old run when accepted.",
+      parameters: obj({ storey: str("storey id (default: active)") }) },
     route_all_storeys: { fn: routeAll, action: true, label: function () { return "Route all storeys"; },
-      description: "Route every storey in turn with the clean 2-level orthogonal router and accept; returns per-storey results and before/after metrics. Slow (seconds per storey).",
+      description: "Start routing the whole building: proposes the active storey (one routing proposal); after the engineer decides, propose the next storey with route_storey. Never applies anything itself.",
       parameters: obj({}) },
     rebuild_inline_chain: { fn: rebuildChain, action: true, label: function () { return "Rebuild inline chain"; },
       description: "Recompute the deterministic branch chain BSK → VAV/CAV → silencer on every room branch and return counts per storey and the critical Δp.",
       parameters: obj({}) },
+    list_proposals: { fn: function (a) { var P = window.JarvisProposals; return P ? P.list(a || {}) : { error: "proposals module not loaded" }; }, label: function (a) { return "Proposals" + (a && a.status && a.status !== "open" ? " · " + a.status : ""); },
+      description: "List Jarvis proposals: every preview (routing, auto-design, sizing, tool actions, variants) is one proposal with id, kind, summary, status pending/accepted/rejected/stale. Default: the open ones (pending + stale). A stale proposal was made on a model that changed since; it cannot be accepted, only recomputed.",
+      parameters: obj({ status: str("open (default), pending, stale, accepted, rejected or all", ["open", "pending", "stale", "accepted", "rejected", "all"]) }) },
+    accept_proposal: { fn: function (a) { var P = window.JarvisProposals; if (!P) return { error: "proposals module not loaded" }; var r = P.accept(String(a.id || "")); return Object.assign({}, r, { proposal: r.proposal ? P.brief(r.proposal) : undefined, summary: r.ok ? a.id + " accepted (one Ctrl+Z undoes it)" : r.error }); }, action: true, label: function (a) { return "Accept " + (a.id || ""); },
+      description: "Accept a pending proposal by id (applies it as one undo step). Only when the engineer explicitly told you to accept it. Stale proposals are refused: recompute them first.",
+      parameters: obj({ id: str("proposal id, e.g. P003") }, ["id"]) },
+    reject_proposal: { fn: function (a) { var P = window.JarvisProposals; if (!P) return { error: "proposals module not loaded" }; var r = P.reject(String(a.id || ""), a.note || null); return Object.assign({}, r, { proposal: r.proposal ? P.brief(r.proposal) : undefined, summary: r.ok ? a.id + " rejected" + (a.note ? " (" + a.note + ")" : "") : r.error }); }, action: true, label: function (a) { return "Reject " + (a.id || ""); },
+      description: "Reject a pending or stale proposal by id, with the engineer's reason as note (goes to the Corrections log).",
+      parameters: obj({ id: str("proposal id"), note: str("why (optional)") }, ["id"]) },
+    recompute_proposal: { fn: function (a) { var P = window.JarvisProposals; if (!P) return { error: "proposals module not loaded" }; var r = P.recompute(String(a.id || "")); return Object.assign({}, r, { summary: r.ok ? a.id + " recomputed on the current model (new pending proposal follows)" : r.error }); }, action: true, label: function (a) { return "Recompute " + (a.id || ""); },
+      description: "Recompute a stale proposal on the current model (re-runs the router or the same Jarvis tool calls). The result is a new pending proposal that replaces the stale one.",
+      parameters: obj({ id: str("proposal id") }, ["id"]) },
     focus_view: { fn: focusView, action: true, label: function (a) { return "Focus " + (a.room || a.shaft || a.storey || ""); },
       description: "Point the view at what you are discussing: switch the active storey and/or focus and highlight a room or a shaft.",
       parameters: obj({ storey: str("storey id"), room: str("room number or name"), shaft: str("shaft id, e.g. SH-1") }) }
@@ -567,6 +607,7 @@
     "- Grounding: ALWAYS call the deterministic tools for numbers – airflows, Δp, shaft fill, velocities, findings, component counts, lengths and variant comparisons (get_project_summary, get_findings, get_room_details, get_shaft_analysis, get_critical_path, get_fan_duty, get_underlay, list_variants, compare_variants, search_library). Never estimate or invent a value; quote what the tool returned, with units. If a tool cannot answer, say so.",
     "- Standards & targets: DIN EN 16798-1 (IDA classes, outdoor air per person/m²), DIN 1946-4 where relevant, VDI 6022 hygiene (access/inspection openings, cleanable surfaces), M-LüAR / MLAR fire compartments (BSK where a duct crosses a fire-rated wall or slab, or a shaft with equal fire resistance). Velocities: main trunks 4–5 m/s, branches 2–3 m/s, risers ≤ 5–6 m/s; pressure gradient ≈ 1–2 Pa/m. Shaft fill target ≤ 75–80 % net before insulation and clearance – above that propose a second shaft or a larger shaft.",
     "- Routing & layout discipline: clean 2-level orthogonal routing – parallel ZUL/ABL lanes in the corridor, one T-off per room with an internal comb, strictly 0°/90°, no diagonal flex runs. Room terminals: minimum count, one product series per room, symmetric layout. Fixed branch order: BSK → VAV/CAV → silencer → comb → terminals.",
+    "- Proposals: every change you preview (routing, auto-design, sizing, tool actions) is a proposal card with an id that the engineer accepts or rejects; list_proposals shows them. Never accept on your own – accept_proposal only when the engineer says so. A stale proposal (model changed since) must be recomputed (recompute_proposal), not accepted. The ceiling void check (PLENUM-CLEAR: duct + insulation + 50 mm hanger vs slab − ceiling) is a warning finding; suggest a flatter duct or a lower ceiling.",
     "- Co-design: before trying an alternative AHU or shaft concept, propose create_variant (duplicate) so the current concept stays intact, then compare quantitatively with compare_variants. Use focus_view to show the engineer the room, shaft or storey you are talking about. Action tools change the live model (Ctrl+Z undoes; a variant switch clears undo) – say what you changed and the before/after numbers.",
     "- Communication: reply in the user's language (Romanian, German or English). Lead with the engineering answer and the numbers, then the reasoning. Be candid about trade-offs, open findings and what is still missing; keep it short."
   ].join("\n");
