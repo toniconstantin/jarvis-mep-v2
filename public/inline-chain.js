@@ -449,13 +449,27 @@
     });
     return rows.length > 1 ? rows.join("\n") : "";
   }
+  /* The saved list (project.inlineComponents) is DERIVED, never authored: every
+     calculation rebuilds the chain from the current ducts, and the project file
+     only carries a snapshot of it. A snapshot is valid only while every entry's
+     duct still exists on its storey, so entries whose duct id is gone (Route
+     storey / Accept, a reroute, a deleted duct) are dropped instead of saved. */
+  function liveSeg(p) { try { var b = ce.storeys[p.st]; return !!(b && b.segs && b.segs[p.seg]); } catch (e) { return false; } }
   function all() {
     var out = [];
     try { for (var st in Us) partsOf(st).forEach(function (p) { out.push({ st: st, id: p.id, kind: p.kind, sys: p.sys, room: p.roomNo, seg: p.seg, productId: p.productId, manufacturer: p.manufacturer, model: p.model, nominal_size: p.nominal_size, Q: p.Q, dp: p.dp, x: p.x, y: p.y }); }); } catch (e) {}
-    return out;
+    return out.filter(liveSeg);
   }
 
   function hook() {
+    // The model held in memory never carries a stored chain: a list read from a
+    // file (or an undo snapshot) points at the duct ids of the moment it was saved
+    // and would go stale at the next reroute. The chain comes from the network.
+    if (typeof pv === "function" && !pv._chainFree) {
+      var opv = pv;
+      pv = function () { var m = opv.apply(this, arguments); try { if (m && typeof m === "object") delete m.inlineComponents; } catch (e) {} return m; };
+      pv._chainFree = 1; pv._lib = opv._lib;
+    }
     if (typeof Ml === "function" && !Ml._chain) {
       var orig = Ml;
       Ml = function (t, e) { var net = orig(t, e); try { apply(t, e, net); } catch (err) { console.warn("chain", err); } return net; };
