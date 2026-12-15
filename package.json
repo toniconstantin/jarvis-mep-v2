@@ -18,7 +18,7 @@
     "check:auth": "node scripts/check-auth-invariant.mjs",
     "test": "npm run test:api && npm run test:mep && npm run test:scaffold",
     "test:api": "node --experimental-strip-types --test tests/api-jarvis-security.test.mjs",
-    "test:mep": "node --test tests/mep-flow-oracle.test.mjs tests/route-core.test.mjs tests/fan-sfp.test.mjs tests/terminal-redistribute.test.mjs tests/route-layers.test.mjs tests/ifc-import.test.mjs",
+    "test:mep": "node --test tests/mep-flow-oracle.test.mjs tests/route-core.test.mjs tests/fan-sfp.test.mjs tests/terminal-redistribute.test.mjs tests/route-layers.test.mjs tests/ifc-import.test.mjs tests/underlay.test.mjs",
     "test:scaffold": "node --test scripts/browser-smoke-verdict.test.mjs scripts/check-auth-invariant.test.mjs scripts/migration-plan.test.mjs scripts/preview.test.mjs scripts/sign-out-plan.test.mjs scripts/with-app-env.test.mjs scripts/write-atomic.test.mjs && node --experimental-strip-types --test src/lib/app-data/app-data.test.ts src/lib/app-data/readiness-schedule.test.ts src/lib/auth/gate-identity.test.ts src/lib/auth/sign-in-gate.test.ts src/lib/preview-path-prefix.test.ts",
     "test:template": "node --test scripts/brand-check.test.mjs scripts/grok-pwa-plugin.test.mjs",
     "lint": "eslint .",

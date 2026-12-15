@@ -54,6 +54,9 @@
 | public/ifc/ifcExtract.js | 10 KB | web-ifc model → extract (units, storeys, psets, XY footprints) | `extractIfc` |
 | public/ifc/ifcMap.js | 18 KB | extract → jarvis-building/1, same rules as scripts/ifc2jarvis.py; IFC-* findings | `mapIfcToBuilding` |
 | public/ifc/geom2d.js | 12 KB | 2D union/difference (polygon-clipping), simplify, min rect, buffers | `footprintOfTris` |
+| public/underlay.js | 38 KB | floor plan underlay UI: File ▾ → Floor plan underlay…, PDF / DXF / image dialogs, Set scale + Align flows, opacity / show / lock, plan + 3D mesh, IndexedDB assets, project embed; Jarvis tool `get_underlay` | `JarvisUnderlay` |
+| public/underlay/core.js | 14 KB | underlay math (scale, align, rotate, 2-point fit, length parsing), DXF parser, budget helpers; tested in `tests/underlay.test.mjs` | `parseDxf` `scaleFromPoints` |
+| public/vendor/pdfjs/ | 2.0 MB | pdf.js 4.10.38 (Apache-2.0), unmodified, vendored for the PDF underlay | — |
 | public/vendor/web-ifc/ | 7.8 MB | web-ifc 0.0.81 JS + WASM (MPL-2.0), vendored for offline use | — |
 | public/vendor/polygon-clipping/ | 90 KB | polygon-clipping 0.15.7 (MIT) as an ES module | — |
 | public/project-boot.js | 13 KB | project schema, migrate | `aliasRules` |
@@ -71,6 +74,7 @@
 ## Where is X
 
 - save/load → `app-project-io` + `project-boot.js`
+- floor plan underlay → `underlay.js` (UI) + `underlay/core.js` (pure, tested in `tests/underlay.test.mjs`)
 - IFC import → `ifc-import.js` (UI) + `public/ifc/` (pure, tested in `tests/ifc-import.test.mjs`)
 - findings → `app-findings-patches`, `routing-rules.js`
 - moves → `app-move-overflow`
