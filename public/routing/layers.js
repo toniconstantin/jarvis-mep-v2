@@ -99,6 +99,16 @@ export function assignLayers(net, sysOf, sizeOf, plenum, opts) {
     const s = sysOf(id);
     dz[id] = s in band ? band[s] : 0;
   }
+  // ducts that cross nothing stay in their layer but are pulled inside the void
+  // when the layer centre would push them through the slab or the ceiling
+  const crossing = new Set();
+  for (const c of crossings) { crossing.add(c.sup); crossing.add(c.eta); }
+  for (const id in segs) {
+    if (crossing.has(id) || (fixedOf(id) != null)) continue;
+    const h = hOf(id);
+    if (h > plenum.usableM) continue;
+    dz[id] = Math.min(Math.max(dz[id], plenum.bottom + h / 2), plenum.top - h / 2);
+  }
   // every crossing must be vertically separated by (hA + hB) / 2 + gap
   const clashes = [];
   let separated = 0;
@@ -135,7 +145,7 @@ export function assignLayers(net, sysOf, sizeOf, plenum, opts) {
   });
   if (tooTall.length) findings.push({
     rule: "PLENUM-FIT", lvl: "warn",
-    msg: tooTall.length + " duct piece(s) do not fit the ceiling void with ZUL and ABL on separate layers: needs ≥ " + mm(stackM + o.clearTopM + o.clearBottomM + plenum.beamM) + " mm, available " + mm(plenum.voidM) + " mm (ZUL layer " + (band.SUP >= 0 ? "+" : "") + mm(band.SUP) + " mm, ABL layer " + (band.ETA >= 0 ? "+" : "") + mm(band.ETA) + " mm from the void centre).",
+    msg: tooTall.length + " duct piece(s) do not fit the ceiling void with ZUL and ABL on separate layers: needs ≥ " + mm(Math.max(...tooTall.map(t => crossing.has(t.id) ? stackM : t.h)) + o.clearTopM + o.clearBottomM + plenum.beamM) + " mm, available " + mm(plenum.voidM) + " mm (ZUL layer " + (band.SUP >= 0 ? "+" : "") + mm(band.SUP) + " mm, ABL layer " + (band.ETA >= 0 ? "+" : "") + mm(band.ETA) + " mm from the void centre).",
     items: tooTall.slice(0, 40).map(t => ({ text: (sysOf(t.id) === "SUP" ? "ZUL" : "ABL") + " h " + mm(t.h) + " mm", sel: t.id, seg: t.id }))
   });
   if (clashes.length) findings.push({
