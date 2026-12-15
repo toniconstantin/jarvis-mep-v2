@@ -49,6 +49,13 @@
 | public/routing/glue.js | 12 KB | engine glue | glue |
 | public/routing/routeCore.js | 38 KB | routing engine | routeCore |
 | public/building-boot.js | 25 KB | building import, start card | import |
+| public/ifc-import.js | 22 KB | in-app IFC import UI: File ▾ / Import step / start card / drag-drop, progress, preview, Accept, Undo import, IFC findings → checks (xI) | `__ifcImportPick` |
+| public/ifc/importCore.js, worker.js | 4 KB | IFC import pipeline in a module worker (main-thread fallback) | `runImport` |
+| public/ifc/ifcExtract.js | 10 KB | web-ifc model → extract (units, storeys, psets, XY footprints) | `extractIfc` |
+| public/ifc/ifcMap.js | 18 KB | extract → jarvis-building/1, same rules as scripts/ifc2jarvis.py; IFC-* findings | `mapIfcToBuilding` |
+| public/ifc/geom2d.js | 12 KB | 2D union/difference (polygon-clipping), simplify, min rect, buffers | `footprintOfTris` |
+| public/vendor/web-ifc/ | 7.8 MB | web-ifc 0.0.81 JS + WASM (MPL-2.0), vendored for offline use | — |
+| public/vendor/polygon-clipping/ | 90 KB | polygon-clipping 0.15.7 (MIT) as an ES module | — |
 | public/project-boot.js | 13 KB | project schema, migrate | `aliasRules` |
 | public/css/app.css | 57 KB | app stylesheet | — |
 | public/css/ovfix.css | 1 KB | overlay z-index | — |
@@ -64,6 +71,7 @@
 ## Where is X
 
 - save/load → `app-project-io` + `project-boot.js`
+- IFC import → `ifc-import.js` (UI) + `public/ifc/` (pure, tested in `tests/ifc-import.test.mjs`)
 - findings → `app-findings-patches`, `routing-rules.js`
 - moves → `app-move-overflow`
 - air quantities → `app-air-shaft`, `app-air-calc`

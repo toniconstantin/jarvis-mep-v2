@@ -496,7 +496,7 @@
     if (document.getElementById("jb-start")) return;
     var root = document.createElement("div");
     root.id = "jb-start";
-    root.innerHTML = '<div class="card"><h1>Jarvis MEP</h1><p>No building loaded.</p><p class="err" id="jb-err" hidden></p><button type="button" class="main" id="jb-imp">Import building…</button><button type="button" id="jb-ex">Import example…</button><button type="button" id="jb-open">Open project…</button><p class="hint">Convert IFC offline with scripts/ifc2jarvis.py</p></div>';
+    root.innerHTML = '<div class="card"><h1>Jarvis MEP</h1><p>No building loaded.</p><p class="err" id="jb-err" hidden></p><button type="button" class="main" id="jb-imp">Import building…</button><button type="button" id="jb-ex">Import example…</button><button type="button" id="jb-open">Open project…</button><p class="hint">Import IFC… reads an .ifc in the browser (or drop it here). Offline: scripts/ifc2jarvis.py</p></div>';
     (document.body || document.documentElement).appendChild(root);
     var err = document.getElementById("jb-err");
     function show(msg) { err.hidden = !msg; err.textContent = msg || ""; }
