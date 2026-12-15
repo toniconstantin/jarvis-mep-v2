@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { ROOT, loadAppPhysics } from "./helpers/app-extract.mjs";
-import { assignLayers, plenumOf, planCrossings, clashes3d } from "../public/routing/layers.js";
+import { assignLayers, plenumOf, planCrossings, clashes3d, insulMm, HANGER_M } from "../public/routing/layers.js";
 import { crossCount, routeVariants } from "../public/routing/routeCore.js";
 import { fromProject } from "../public/routing/fromProject.js";
 
@@ -21,7 +21,7 @@ function layered(st, levels) {
   return { net, res, sysOf, sizeOf };
 }
 
-test("layering: no ZUL/ABL crossing shares the same Z band (3D clashes = 0 on every storey)", () => {
+test("layering (P43 top-of-void): every duct hangs at the top, only the smaller duct (tie: ABL) dips at a crossing, 3D clashes = 0", () => {
   let crossings = 0, flat = 0;
   for (const st of Object.keys(FIXTURE.storeys)) {
     const { net, res, sysOf, sizeOf } = layered(st);
@@ -29,20 +29,35 @@ test("layering: no ZUL/ABL crossing shares the same Z band (3D clashes = 0 on ev
     flat += clashes3d(net, sysOf, sizeOf, () => 0).length; // everything at the void centre (before)
     assert.equal(res.clashes.length, 0, st + " clashes");
     assert.equal(clashes3d(net, sysOf, sizeOf, (id) => res.dz[id], 0.05).length, 0, st + " 3D clash after layering");
-    for (const c of res.crossings) assert.ok(res.dz[c.sup] < res.dz[c.eta], "ZUL runs below ABL at " + c.x + "," + c.y);
+    const hEff = (id) => (sizeOf(id) && sizeOf(id).h > 0 ? sizeOf(id).h : 0.2) + 2 * insulMm(null, sysOf(id)) / 1000;
+    const topZ = res.plenum.voidM / 2 - (res.plenum.beamM || 0) - HANGER_M;
+    const dipped = new Set(res.dips.map((d) => d.id));
+    for (const id in net.segs) if ((sysOf(id) === "SUP" || sysOf(id) === "ETA") && !dipped.has(id)) assert.ok(Math.abs(res.dz[id] + hEff(id) / 2 - topZ) < 1e-3, st + " " + id + " not at the top of the void");
+    for (const d of res.dips) {
+      assert.ok(hEff(d.id) <= hEff(d.under) + 1e-6, st + " the larger duct dipped at " + d.x + "," + d.y);
+      if (Math.abs(hEff(d.id) - hEff(d.under)) < 1e-6) assert.equal(sysOf(d.id), "ETA", "tie: ABL dips");
+      assert.ok(res.dz[d.id] < res.dz[d.under]);
+    }
   }
   assert.equal(flat, crossings, "before layering every plan crossing is a 3D clash");
 });
 
-test("plenum check: the 300 mm KIT void raises PLENUM findings with the needed depth; 600 mm fits", () => {
+test("plenum check: the 300 mm KIT void raises PLENUM findings with the needed depth; the proposed void (50 mm steps) fits", () => {
   const { res } = layered("1.OG");
-  const f = res.findings.find((x) => x.rule === "PLENUM-CROSS" || x.rule === "PLENUM-FIT");
+  const f = res.findings.find((x) => x.rule === "PLENUM-CROSS");
   assert.ok(f, "finding for the 300 mm void");
-  assert.match(f.msg, /needs ≥ \d+ mm, available 300 mm/);
-  const deep = layered("1.OG", { UK_ceiling: 5.1, UK_slab: 5.7 });
+  assert.match(f.msg, /needs ≥ \d+ mm .*available 300 mm/);
+  const n = res.need;
+  assert.equal(n.fits, false);
+  assert.equal(n.voidMm, 300);
+  assert.equal(n.proposeMm % 50, 0);
+  assert.ok(n.proposeMm >= Math.round(n.voidNeedM * 1000) && n.proposeMm < Math.round(n.voidNeedM * 1000) + 50);
+  assert.equal(n.voidNeedM, Math.max(n.singleM, n.crossM));
+  assert.ok(n.oldStackNeedMm > 0, "old P33 stacking need is reported for comparison");
+  const deep = layered("1.OG", { UK_ceiling: 3.0, UK_slab: 3.0 + n.proposeMm / 1000 });
   assert.equal(deep.res.clashes.length, 0);
-  assert.deepEqual(deep.res.findings.map((x) => x.rule), [], "600 mm void: ZUL and ABL layers fit");
-  assert.ok(deep.res.stackM + 0.05 <= 0.6 + 1e-9, "ZUL + gap + ABL stack fits 600 mm");
+  assert.ok(deep.res.need.fits);
+  assert.deepEqual(deep.res.findings.filter((x) => /^PLENUM-(CLEAR|CROSS|FIT)/.test(x.rule)).map((x) => x.rule), [], "the proposed void fits every duct and crossing");
 });
 
 test("manual elevation offsets are kept and the other duct moves away", () => {

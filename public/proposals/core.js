@@ -3,7 +3,7 @@
  *
  * Everything Jarvis (or an engineer's "Suggest" click) proposes becomes one Proposal:
  *   { id, kind, summary, ops, baseHash, scope, status, source, createdAt, decidedAt, note, meta }
- *   kind   : "routing" | "auto-design" | "sizing" | "tool" | "variant"
+ *   kind   : "routing" | "auto-design" | "sizing" | "tool" | "variant" | "void"
  *   ops    : JSON ops that turn the base state into the proposed state ([{ op:"set"|"del", path, value }])
  *   baseHash: hash of the model parts the proposal depends on (its scope) when it was made
  *   status : "pending" | "accepted" | "rejected" | "stale"
@@ -12,7 +12,7 @@
  */
 
 export const STATUSES = ["pending", "accepted", "rejected", "stale"];
-export const KINDS = ["routing", "auto-design", "sizing", "tool", "variant"];
+export const KINDS = ["routing", "auto-design", "sizing", "tool", "variant", "void"];
 
 /** JSON.stringify with sorted keys (hash-stable); keys in ignore are left out at every level. */
 export function stableStringify(v, ignore) {

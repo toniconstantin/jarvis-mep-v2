@@ -1043,7 +1043,7 @@ rsGhost=function(){
 
 /* P33: 2.5D plenum layering (ZUL low / ABL high) + cooperative ZUL/ABL routing.
    Pure logic lives in routing/layers.js and routing/routeCore.js. */
-function jmPlenumLevels(st){var e=$e[st];if(!e)return null;var lv={UK_ceiling:+e.UK_ceiling,UK_slab:+e.UK_slab};var mm=ce.settings&&+ce.settings.plenumMm;if(mm>0&&isFinite(lv.UK_slab))lv.UK_ceiling=lv.UK_slab-mm/1000;return lv}
+function jmPlenumLevels(st){var e=$e[st];if(!e)return null;var lv={UK_ceiling:+e.UK_ceiling,UK_slab:+e.UK_slab};var mm=ce.settings&&(ce.settings.plenumMmBy&&+ce.settings.plenumMmBy[st]||+ce.settings.plenumMm);if(mm>0&&isFinite(lv.UK_slab))lv.UK_ceiling=lv.UK_slab-mm/1000;return lv}
 function jmShift(st){var e=$e[st],lv=jmPlenumLevels(st);if(!e||!lv)return 0;return ((lv.UK_ceiling+lv.UK_slab)-(+e.UK_ceiling+ +e.UK_slab))/2}
 function jmCeil(){var lv=jmPlenumLevels(G),e=$e[G];return lv&&e?lv.UK_ceiling-e.OKFF:ui}
 function jmLayers(all){var JR=window.JarvisRoute;window.__jmLayer={};if(!JR||!JR.assignLayers)return;for(var st in all){try{var U=all[st],raw=ce.storeys[st];if(!U||!raw||!$e[st])continue;var sh=jmShift(st),plen=JR.plenumOf(jmPlenumLevels(st));var res=JR.assignLayers({nodes:raw.nodes,segs:raw.segs},function(id){return U.segs[id]&&U.segs[id].sys},function(id){return U.segs[id]},plen,{fixedOf:function(id){var s=raw.segs[id];return s&&s.dz?+s.dz-sh:undefined},insOf:function(id){var s=raw.segs[id];return s&&s.insul},hangerM:(ce.settings&&+ce.settings.hangerMm>0?+ce.settings.hangerMm/1000:0.05)});for(var id in res.dz){if(U.segs[id])U.segs[id].dz=+(res.dz[id]+sh).toFixed(4)}res.shift=sh;window.__jmLayer[st]=res}catch(e){console.warn("layers",st,e)}}}

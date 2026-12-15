@@ -1,9 +1,11 @@
 import { routeTree, routeVariants, runSelfTest, crossCount, DEFAULT_WEIGHTS } from "./routeCore.js?v=9";
 import { fromProject } from "./fromProject.js";
-import { assignLayers, plenumOf, planCrossings, clashes3d, plenumClearance, insulMm } from "./layers.js?v=4";
+import { assignLayers, plenumOf, planCrossings, clashes3d, plenumClearance, insulMm } from "./layers.js?v=5";
 import { breakNewLoops, loopSegments, dropRunFrom } from "./netLoopGuard.js?v=2";
+import { separateParallel } from "./sideBySide.js?v=2";
+import { parallelOverlaps } from "./layers.js?v=5";
 
-window.JarvisRoute = { routeTree, routeVariants, runSelfTest, crossCount, fromProject, DEFAULT_WEIGHTS, assignLayers, plenumOf, planCrossings, clashes3d, plenumClearance, insulMm, breakNewLoops, loopSegments };
+window.JarvisRoute = { separateParallel, parallelOverlaps, routeTree, routeVariants, runSelfTest, crossCount, fromProject, DEFAULT_WEIGHTS, assignLayers, plenumOf, planCrossings, clashes3d, plenumClearance, insulMm, breakNewLoops, loopSegments };
 
 /* P42 — NET-LOOP guard: every router write (Route storey, Route rooms, Fix, Reroute) drops the new
    segments that would close a loop with the existing network, then prunes the dead-end stubs.
@@ -41,12 +43,38 @@ function dropOldRun(job) {
   (window.__jmReplaceLog || (window.__jmReplaceLog = [])).push(rec);
   return rec;
 }
+/* P43 — side by side: after every router write, ABL runs that lie on a ZUL line in plan move sideways. */
+function rawSys(N, id) { const s = N.segs[id]; if (!s) return null; if (s.sys) return s.sys; const a = N.nodes[s.a], b = N.nodes[s.b]; return (a && a.kind !== "terminal" && a.sys) || (b && b.kind !== "terminal" && b.sys) || (a && a.sys) || (b && b.sys) || null; }
+function sideBySide(st) {
+  if (window.__jmNoSideBySide) return null;
+  const N = Q(), U = (gv("Us") || {})[st || gv("G")];
+  const sizeOf = id => { const u = U && U.segs && U.segs[id]; if (u && u.w > 0) return u; const s = N.segs[id]; if (s && s.w > 0) return s; return { w: 0.3, h: 0.25 }; };
+  const res = separateParallel(N.nodes, N.segs, id => rawSys(N, id), sizeOf, {
+    addNode: (x, y, like) => mr("joint", x, y, Object.assign({}, like || {})),
+    addSeg: (a, b, like) => { const id = Lr(a, b); if (id && N.segs[id]) { for (const k in like || {}) if (N.segs[id][k] === undefined) N.segs[id][k] = like[k]; } return id; }
+  });
+  if (res.shiftedRuns || res.merged.length) (window.__jmSideLog || (window.__jmSideLog = [])).push({ storey: gv("G"), at: Date.now(), runs: res.shiftedRuns, merged: res.merged.length, jogs: res.jogs.length, remaining: res.remaining });
+  return res;
+}
+window.__jmSeparate = function (st) {
+  // engineer / Jarvis action on an existing network: a live preview (= proposal) that moves ABL runs beside ZUL
+  if (st && st !== gv("G") && typeof Yt === "function") Yt(st);
+  if (gv("fe")) { try { me("Accept or reject the open preview first"); } catch (e) {} return { error: "open preview" }; }
+  const f = Ti(); f.instr = "Separate ZUL/ABL side by side on " + gv("G") + " (no stacked ducts)";
+  f.calls = [{ name: "separate_side_by_side", args: { storey: gv("G") } }];
+  globalThis.__jmSet = f; (0, eval)("fe=__jmSet"); delete globalThis.__jmSet;
+  (0, eval)("si++");
+  let res; try { res = sideBySide(gv("G")); } finally { (0, eval)("si--"); }
+  try { f.diff = tc(); } catch (e) {}
+  try { Be(); } catch (e) {}
+  return { ok: true, runs: res && res.shiftedRuns, merged: res && res.merged.length, jogs: res && res.jogs.length, remaining: res && res.remaining, summary: "Preview: " + (res ? res.shiftedRuns : 0) + " ABL run(s) moved beside ZUL" + (res && res.merged.length ? ", " + res.merged.length + " doubled branch(es) merged into one trunk" : "") + (res && res.remaining ? ", " + res.remaining + " overlap(s) left" : "") + " – accept or reject the proposal" };
+};
 function snap() { const N = Q(); return { s: new Set(Object.keys(N.segs)), n: new Set(Object.keys(N.nodes)) }; }
 function installLoopGuard() {
   if (typeof gv("rsWrite") !== "function" || typeof gv("Q") !== "function") return false;
   const ow = gv("rsWrite");
   if (!ow.__jmLoop) {
-    const w = function (job) { try { dropOldRun(job); } catch (e) { console.warn("replace run", e); } const s0 = snap(); const r = ow.apply(this, arguments); guardAfter(s0); return r; };
+    const w = function (job) { try { dropOldRun(job); } catch (e) { console.warn("replace run", e); } const s0 = snap(); const r = ow.apply(this, arguments); guardAfter(s0); try { sideBySide(); } catch (e) { console.warn("side by side", e); } return r; };
     w.__jmLoop = true; setGlobal("rsWrite", w);
   }
   for (const name of ["rtAccept", "rrFixAccept", "rrReAccept"]) {
@@ -64,7 +92,8 @@ function drawPlenum() {
   try {
     const r = window.__jmLayer && window.__jmLayer[gv("G")];
     const fails = (r && r.clear && r.clear.fails) || [];
-    if (!fails.length || window.__jmHidePlenum) return;
+    const dips = (r && r.dips) || [];
+    if ((!fails.length && !dips.length) || window.__jmHidePlenum) return;
     const net = Q(), U = gv("mt"), two = gv("Ft") === "2d";
     const base = two ? gv("gt") + 0.12 : Xt();
     let labels = 0;
@@ -80,6 +109,14 @@ function drawPlenum() {
         const lb = Zn('<span class="jmplen-tag" title="PLENUM-CLEAR: needs ' + Math.round(f.needM * 1000) + ' mm">⚠ ' + Math.round(f.needM * 1000) + " mm</span>");
         lb.position.copy(Oe((a.x + b.x) / 2, (a.y + b.y) / 2, base + dz)); zt.add(lb);
       }
+    }
+    // local dips at crossings ("Etage"): orange dashed outline on the piece that goes under
+    for (const d of dips) {
+      const s = net.segs[d.id]; if (!s) continue;
+      const a = net.nodes[s.a], b = net.nodes[s.b]; if (!a || !b) continue;
+      const z = two ? base + 0.02 : base + ((U && U.segs && U.segs[d.id] && U.segs[d.id].dz) || 0);
+      const line = new ai(new kt().setFromPoints([Oe(a.x, a.y, z), Oe(b.x, b.y, z)]), new ar({ color: 0xf59e0b, dashSize: 0.12, gapSize: 0.08, transparent: true, opacity: 0.95, depthTest: false }));
+      line.computeLineDistances(); line.renderOrder = 11; zt.add(line);
     }
   } catch (e) { console.warn("plenum view", e); }
 }

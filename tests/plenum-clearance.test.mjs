@@ -40,11 +40,13 @@ test("beams reduce the available height; a deep void passes", () => {
   assert.deepEqual(beams.fails.map(f => f.id), ["S1"]);
 });
 
-test("assignLayers reports PLENUM-CLEAR when insOf is given, and does not list the same duct again under PLENUM-FIT", () => {
+test("assignLayers reports PLENUM-CLEAR (top-of-void rule: always, default insulation per system), and does not list the same duct again under PLENUM-FIT", () => {
   const plen = plenumOf({ UK_ceiling: 2.7, UK_slab: 3.0 });
   const size = { S1: { h: 0.3 }, S2: { h: 0.2 } };
-  const old = assignLayers(net, id => sys[id], id => size[id], plen);
-  assert.ok(!old.findings.some(f => f.rule === "PLENUM-CLEAR"), "unchanged without insOf");
+  const old = assignLayers(net, id => sys[id], id => size[id], plen, { mode: "bands" });
+  assert.ok(!old.findings.some(f => f.rule === "PLENUM-CLEAR"), "old P33 bands: unchanged without insOf");
+  const top = assignLayers(net, id => sys[id], id => size[id], plen);
+  assert.deepEqual(top.findings.find(f => f.rule === "PLENUM-CLEAR").items.map(i => i.sel), ["S1"], "top mode: default ZUL insulation 25 mm");
   const r = assignLayers(net, id => sys[id], id => size[id], plen, { insOf: () => null });
   const clear = r.findings.find(f => f.rule === "PLENUM-CLEAR");
   assert.ok(clear, "PLENUM-CLEAR emitted");
