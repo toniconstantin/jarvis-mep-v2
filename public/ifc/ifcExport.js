@@ -248,6 +248,7 @@ export function buildIfc(model, opts = {}) {
     const e = product("IFCDUCTSEGMENT", "seg:" + s.id, s.name, null, pl, rep, ".RIGIDSEGMENT.", st, s.sys, s.id);
     addPset(e, "Jarvis_Ventilation", elemFlowProps({ sys: s.sys, Q: s.Q, v: s.v, R: s.R, shape: s.shape, w: s.w, h: s.h, id: s.id, lenFull: s.Lfull, extra: { Vertical: vertical ? "yes" : "" } }), "seg:" + s.id);
     // P45: absolute elevations (m from the building ±0.00, the IfcBuilding placement frame) for coordination
+    if (s.vert) addPset(e, "Jarvis_Vertical", [P.label("Kind", s.vert.kind), P.real("Elbows", s.vert.elbows), P.pres("PressureDrop", s.vert.dp), P.lenS("BottomElevation", s.vert.zLo), P.lenS("TopElevation", s.vert.zHi), P.label("Reference", "building +-0.00")], "seg:" + s.id);
     if (s.elev && !vertical) addPset(e, "Jarvis_Elevation", [P.lenS("AxisElevation", s.elev.axis), P.lenS("BottomElevation", s.elev.uk), P.lenS("TopElevation", s.elev.ok), P.lenS("BottomElevationInsulated", s.elev.ukIns), P.lenS("BottomElevationAboveFloor", s.elev.ukRel), P.label("Reference", "building +-0.00")], "seg:" + s.id);
     const q = add("IFCQUANTITYLENGTH('Length',$,$," + num(L) + ",$)");
     const q2 = add("IFCQUANTITYAREA('CrossSectionArea',$,$," + num(s.shape === "round" ? Math.PI * s.w * s.w / 4 : s.w * s.h) + ",$)");

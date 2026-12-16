@@ -67,6 +67,20 @@
       }
     });
 
+    // 2a) P46: vertical pieces inside a storey (dips, offsets, AHU connections, terminal drops)
+    var termDrop = {};
+    sts.forEach(function (st) {
+      var V = U[st].vert;
+      if (!V) return;
+      V.list.forEach(function (p) {
+        var key = st + ":" + p.node;
+        if (p.kind === "terminal") termDrop[key] = p;
+        m.app.vertLenM = (m.app.vertLenM || 0) + p.L; m.app.vertPieces = (m.app.vertPieces || 0) + 1;
+        m.segments.push({ id: p.id, st: st, name: (SYSN[p.sys] || "duct") + " vertical " + p.kind + " " + p.node, sys: sysOk(p.sys), Q: p.Q, v: p.v, R: p.R, shape: p.shape, w: p.w, h: p.shape === "round" ? p.w : p.h, Lfull: p.L,
+          p1: [p.x, p.y, p.z0], p2: [p.x, p.y, p.z1], kIn: key + "#v0", kOut: key + "#v1", vert: { kind: p.kind, elbows: p.elbows, dp: p.dp, zLo: p.zLo, zHi: p.zHi } });
+      });
+    });
+
     // 2) risers: vertical pieces between storeys
     var pieces = [];
     var SN = (typeof sn !== "undefined" && sn && sn.risers) || {};
@@ -148,7 +162,7 @@
         var ad = (C.adj[nid] || []).map(function (sid) { return segInfo[st + ":" + sid]; }).filter(Boolean)[0];
         var snap = nd.productSnap || {}, tf = C.termFlow[nid], q = tf ? +tf.Q : +nd.flowOverride || 0;
         var swirl = /swirl|drall/i.test(String(nd.diffuser || ""));
-        m.terminals.push({ key: key, id: nid, st: st, sys: sys, name: (sys === "ETA" ? "Extract grille " : "Supply diffuser ") + (nd.roomNo || nid), descr: nd.diffuser || "", p: [nd.x, nd.y], zDuct: ad ? ad.z : zc(st), zCeil: ceilAbs(st) - 0.0,
+        m.terminals.push({ key: key, id: nid, st: st, sys: sys, name: (sys === "ETA" ? "Extract grille " : "Supply diffuser ") + (nd.roomNo || nid), descr: nd.diffuser || "", p: [nd.x, nd.y], zDuct: termDrop[key] ? termDrop[key].z1 + 0.05 : ad ? ad.z : zc(st), zCeil: termDrop[key] ? termDrop[key].z1 : (typeof jmTermZ === "function" ? jmTermZ(st, nid, (function () { try { return jmPlenumLevels(st); } catch (e) { return null; } })()) : ceilAbs(st)),
           neck: ad && ad.shape === "round" ? Math.min(0.315, Math.max(0.1, ad.w)) : 0.2, plate: swirl ? 0.45 : 0.6, round: swirl, Q: q, room: nd.roomNo || "", product: snap.model || nd.productId || "", manufacturer: snap.manufacturer || "" });
         if (sys) { m.app.terminals[sys]++; m.app.termFlow[sys] += q; m.app.perStorey[st].terminals++; }
       }
@@ -191,7 +205,7 @@
   function fileNameFor(m) { return (String(m.projectName).replace(/ß/g, "ss").normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^_+|_+$/g, "") || "jarvis") + "-MEP.ifc"; }
 
   function build(opts) {
-    return import("./ifc/ifcExport.js?v=5").then(function (mod) {
+    return import("./ifc/ifcExport.js?v=6").then(function (mod) {
       var model = buildModel(opts);
       model.fileName = fileNameFor(model);
       var out = mod.buildIfc(model, {});
