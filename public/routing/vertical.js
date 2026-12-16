@@ -31,7 +31,7 @@ const r2 = v => Math.round(v * 100) / 100;
 // fallback ζ tables (same as public/physics/airPhysics.js, simplified ASHRAE / VDI 3803, rough ±30 %)
 const BEND90_ROUND = [[0, 1.2], [0.5, 0.71], [0.75, 0.33], [1.0, 0.22], [1.5, 0.15], [2.0, 0.13]];
 const BEND90_RECT = [[0, 1.25], [0.5, 0.62], [0.75, 0.35], [1.0, 0.25], [1.5, 0.18], [2.0, 0.15]];
-const BEND_ANGLE = [[0, 0], [20, 0.31], [30, 0.45], [45, 0.6], [60, 0.78], [75, 0.9], [90, 1.0]];
+const BEND_ANGLE = [[0, 0], [15, 0.2325], [20, 0.31], [30, 0.45], [45, 0.6], [60, 0.78], [75, 0.9], [90, 1.0]];
 function lerp(tab, x) {
   if (x <= tab[0][0]) return tab[0][1];
   for (let i = 1; i < tab.length; i++) if (x <= tab[i][0]) { const a = tab[i - 1], b = tab[i]; return a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]); }
@@ -45,13 +45,30 @@ export function elbowZeta(angle, o) {
   return lerp(o.shape === "round" ? BEND90_ROUND : BEND90_RECT, Math.max(0, rd)) * lerp(BEND_ANGLE, Math.max(0, Math.min(90, +angle || 90)));
 }
 
-/** Elbows of a piece: { n, angle }. pref = stored bend "45" | "90" | undefined (auto). */
-export function elbowPlan(kind, L, pref, wall, maxDz45) {
-  const lim = maxDz45 != null ? +maxDz45 : VERT_DEFAULTS.offset45MaxDz;
-  if (kind === "dip" || kind === "offset") return { n: 2, angle: pref === "90" ? 90 : pref === "45" ? 45 : (L <= lim ? 45 : 90) };
-  if (kind === "terminal") return { n: wall ? 2 : 1, angle: pref === "45" ? 45 : 90 };
-  return { n: 1, angle: pref === "45" ? 45 : 90 };
+export const ELBOW_ANGLES = [15, 30, 45, 90];
+/** P48: auto elbow angle of an offset / dip from its height difference Δz:
+ *  ≤ 150 mm → 15°, ≤ 300 mm → 30°, ≤ 500 mm → 45°, above → 90°. A shallower angle makes a longer, gentler slope
+ *  (plan run = Δz / tan θ); if that run does not fit on the two ducts (avail = plan length available, m), the next
+ *  steeper standard angle is used. */
+export function autoAngle(L, avail) {
+  let a = L <= 0.5 + 1e-9 ? 45 : 90; // auto = classic 45° offset up to 0,5 m; 15°/30° only when chosen (long plan run)
+  if (avail != null && isFinite(avail)) while (a < 90 && L / Math.tan(a * Math.PI / 180) > avail + 1e-9) a = ELBOW_ANGLES[ELBOW_ANGLES.indexOf(a) + 1];
+  return a;
 }
+const fits = (L, a, avail) => a >= 90 || avail == null || !isFinite(avail) || L / Math.tan(a * Math.PI / 180) <= avail + 1e-9;
+/** Elbows of a piece: { n, angle }. pref = stored bend "15" | "30" | "45" | "90" | undefined (auto). */
+export function elbowPlan(kind, L, pref, wall, maxDz45, avail) {
+  if (kind === "dip" || kind === "offset") {
+    const want = ELBOW_ANGLES.includes(+pref) && pref != null && pref !== "" ? +pref : null;
+    if (!want) return { n: 2, angle: autoAngle(L, avail) };
+    let a = want;
+    while (!fits(L, a, avail)) a = ELBOW_ANGLES[ELBOW_ANGLES.indexOf(a) + 1];
+    return { n: 2, angle: a };
+  }
+  return { n: kind === "terminal" && wall ? 2 : 1, angle: 90 };
+}
+/** Plan run (m) of the sloped part of an offset with elbow angle θ: Δz / tan θ (0 for 90°). */
+export function slopeRun(L, angle) { return angle >= 90 ? 0 : L / Math.tan(angle * Math.PI / 180); }
 
 /**
  * raw    = { nodes, segs, verts? } of the storey (verts = stored pieces from the last solve, matched for ids/properties)
@@ -137,11 +154,43 @@ export function verticalPieces(raw, U, opts) {
     }
     p.id = newId();
   }
+  const plen = (a, b) => { const A = nodes[a], B = nodes[b]; return A && B ? Math.hypot(B.x - A.x, B.y - A.y) : 0; };
   for (const p of pending) {
-    const e = elbowPlan(p.kind, p.L, p.bend, p.wall, o.offset45MaxDz);
+    p.rise = r3(p.L);
+    if ((p.kind === "dip" || p.kind === "offset") && p.parent && S[p.parent]) {
+      const P = S[p.parent], C = S[p.seg];
+      const A = nodes[P.up], N = nodes[p.node], B = nodes[C.down];
+      let dx = 0, dy = 0;
+      if (A && B && Math.hypot(B.x - A.x, B.y - A.y) > 1e-6) { dx = B.x - A.x; dy = B.y - A.y; }
+      else if (A && N) { dx = N.x - A.x; dy = N.y - A.y; }
+      // P48: slope direction. Straight run (parent ∥ seg): along the run. Piece into a branch / after a bend
+      // (parent ⊥ seg): the slope lies on the downstream piece, starting at the joint.
+      const dirOf = (sg) => { if (!sg) return null; const a = nodes[sg.up], b = nodes[sg.down]; if (!a || !b) return null; const l = Math.hypot(b.x - a.x, b.y - a.y); return l > 1e-6 ? [(b.x - a.x) / l, (b.y - a.y) / l] : null; };
+      const dP = dirOf(P), dC = dirOf(C);
+      p.slopeAt = "mid";
+      if (dP && dC && Math.abs(dP[0] * dC[0] + dP[1] * dC[1]) < 0.95) { dx = dC[0]; dy = dC[1]; p.slopeAt = "seg"; }
+      else if (dP) { dx = dP[0]; dy = dP[1]; }
+      const dl = Math.hypot(dx, dy) || 1;
+      p.dx = Math.round(dx / dl * 1000) / 1000 || 0; p.dy = Math.round(dy / dl * 1000) / 1000 || 0;
+      const side = (seg, farNode) => {
+        let a = Math.max(0, plen(seg.up, seg.down) - 0.1);
+        const nb = pending.find((q) => q !== p && (q.kind === "dip" || q.kind === "offset") && q.node === farNode && (q.seg === seg.id || q.parent === seg.id));
+        if (nb) a = a / 2;   // two vertical pieces share this duct
+        return a;
+      };
+      p.avail = r3((side(P, P.up) + side(C, C.down)));
+    }
+  }
+  for (const p of pending) {
+    const e = elbowPlan(p.kind, p.rise, p.bend, p.wall, o.offset45MaxDz, p.avail);
     p.elbows = e.n; p.angle = e.angle;
     p.zeta = r3(zetaOf(e.angle, p));
     p.L = r3(p.L);
+    if (p.elbows === 2 && (p.kind === "dip" || p.kind === "offset")) {
+      p.run = r3(slopeRun(p.rise, p.angle));          // plan length of the sloped piece
+      p.L = r3(p.angle >= 90 ? p.rise : p.rise / Math.sin(p.angle * Math.PI / 180));   // developed length along the slope
+      if (p.bend && +p.bend !== p.angle) p.bendLimited = +p.bend;
+    }
     p.dpR = r2(p.R * p.L);
     p.dpZ = r2(p.elbows * p.zeta * pd(p.v, p.sys));
     p.dp = r2(p.dpR + p.dpZ);
@@ -157,6 +206,7 @@ export function storedRecords(vert) {
   const out = {};
   for (const p of vert.list) {
     const r = { id: p.id, key: p.key, node: p.node, seg: p.seg, kind: p.kind, dir: p.dir, z0: p.z0, z1: p.z1, L: p.L, elbows: p.elbows, angle: p.angle, zeta: p.zeta, dp: p.dp };
+    if (p.run != null) { r.rise = p.rise; r.run = p.run; if (p.slopeAt) r.slopeAt = p.slopeAt; }
     for (const k of ["bend", "rd", "note", "user", "name"]) if (p[k] != null && p[k] !== "") r[k] = p[k];
     out[p.id] = r;
   }

@@ -3,7 +3,7 @@
    Pieces are computed in routing/vertical.js on every solve and STORED in the storey network (ce.storeys[st].verts,
    id "VP12"), so they are real network objects: selectable in 3D/plan (own properties panel), drawable with the
    "Vertical" tool (Shift+D: click a duct → it splits there and drops under the obstacle; click a lowered duct → it
-   comes back up under the slab), editable (height, elbows 45°/90°, bend radius, position along the duct, note) and
+   comes back up under the slab), editable (height, elbows 15°/30°/45°/90°, bend radius, position along the duct, note) and
    deletable. Their height stays tied to the absolute-Z model: editing a piece edits the elevation of the duct below
    it or the terminal mount. Jarvis: add_vertical_piece / edit_vertical_piece / delete_vertical_piece (previews). */
 (function () {
@@ -19,7 +19,7 @@
   function JR() { return window.JarvisRoute; }
   function toast(m) { try { me(m); } catch (e) { /* no app */ } }
   var KIND = { dip: "crossing dip", offset: "offset (obstacle)", terminal: "terminal drop", source: "AHU connection" };
-  function one(p) { return p.id + " " + p.kind + " " + (p.dir === "down" ? "↓" : "↑") + " " + fmtL(p.L) + " · " + p.elbows + "×" + p.angle + "°" + " · Δp " + pa(p.dp); }
+  function one(p) { return p.id + " " + p.kind + " " + (p.dir === "down" ? "↓" : "↑") + " " + fmtL(p.rise != null ? p.rise : p.L) + (p.run ? " (slope " + fmtL(p.L) + ", run " + fmtL(p.run) + ")" : "") + " · " + p.elbows + "×" + p.angle + "°" + " · Δp " + pa(p.dp); }
   function adjOf(raw, nid) { var out = []; for (var k in raw.segs) { var s = raw.segs[k]; if (s && (s.a === nid || s.b === nid)) out.push(k); } return out; }
   function critDp() { var u = U(); return (u && u.systems || []).map(function (s) { return s.crit ? Math.round(s.crit.dp * 10) / 10 : 0; }); }
 
@@ -168,7 +168,7 @@
       { k: "dz", label: "Height Δz mm (− = down)", kind: "num", step: 50, ph: "", get: function (id) { var p = piece(id); return p ? Math.round((p.z1 - p.z0) * 1000) : ""; },
         set: function (id, v) { var m = setHeight(id, (+v || 0) / 1000); if (m) setTimeout(function () { toast(m); }, 0); } },
       { k: "elev", label: "From → to (abs.)", kind: "ro", get: g(function (p) { return p.z0.toFixed(2).replace(".", ",") + " → " + p.z1.toFixed(2).replace(".", ",") + " m (" + fmtL(p.L) + ")"; }) },
-      { k: "bend", label: "Elbows", kind: "sel", opts: [["", "auto (45° offset ≤ 0,5 m)"], ["45", "45°"], ["90", "90°"]], get: function (id) { var r = rec(id); return r && r.bend || ""; },
+      { k: "bend", label: "Elbows", kind: "sel", opts: [["", "auto (45° up to 0,5 m rise, else 90°)"], ["15", "15°"], ["30", "30°"], ["45", "45°"], ["90", "90°"]], get: function (id) { var r = rec(id); return r && r.bend || ""; },
         set: function (id, v) { var r = rec(id); if (!r) return; if (v) r.bend = v; else delete r.bend; } },
       { k: "rd", label: "Bend radius r/d", kind: "sel", opts: [["", "standard (0.75)"], ["0", "mitred (no vanes)"], ["0.5", "0.5 (tight)"], ["1", "1.0"], ["1.5", "1.5 (smooth)"]], get: function (id) { var r = rec(id); return r && r.rd != null ? String(r.rd) : ""; },
         set: function (id, v) { var r = rec(id); if (!r) return; if (v !== "" && v != null) r.rd = +v; else delete r.rd; } },
@@ -218,7 +218,7 @@
     if (!res || res.error) { toast(res ? res.error : "not possible here"); return; }
     var p = findPiece(res.node, res.seg);
     if (p) { var r = rec(p.id); if (r && !r.user) { r.user = true; } ve = { type: "vert", id: p.id }; Be(); }
-    toast(p ? p.id + ": " + code(p.sys) + " " + (lowered ? "back up " : "drops ") + fmtL(p.L) + " here (" + p.elbows + " × " + p.angle + "°, " + pa(p.dp) + "). " + (lowered ? "" : "Click further on to bring it back up; set the exact height in the properties.") + (res.zUK != null && !lowered ? voidCheck(res.zUK) : "") : (lowered ? "Duct back under the slab" : "Duct lowered"));
+    toast(p ? p.id + ": " + code(p.sys) + " " + (lowered ? "back up " : "drops ") + fmtL(p.rise != null ? p.rise : p.L) + " here (" + p.elbows + " × " + p.angle + "°, " + pa(p.dp) + "). " + (lowered ? "" : "Click further on to bring it back up; set the exact height in the properties.") + (res.zUK != null && !lowered ? voidCheck(res.zUK) : "") : (lowered ? "Duct back under the slab" : "Duct lowered"));
   };
   document.addEventListener("keydown", function (e) {
     if (!e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || (e.key !== "D" && e.key !== "d")) return;
@@ -298,7 +298,9 @@
       var made = [findPiece(r1.node, r1.seg)];
       if (r2 && !r2.error) made.push(findPiece(r2.node, r2.seg)); else { var s1 = U().segs[r1.seg]; (U().vert.byNode[s1.down] || []).forEach(function (k) { if (U().vert.pieces[k].kind !== "terminal") made.push(U().vert.pieces[k]); }); }
       made = made.filter(Boolean);
-      made.forEach(function (p) { var r = Q().verts && Q().verts[p.id]; if (r) { r.user = true; if (a.reason) r.note = String(a.reason).slice(0, 80); } });
+      var bd = a.bend != null && ["15", "30", "45", "90"].indexOf(String(+a.bend)) >= 0 ? String(+a.bend) : null;
+      made.forEach(function (p) { var r = Q().verts && Q().verts[p.id]; if (r) { r.user = true; if (a.reason) r.note = String(a.reason).slice(0, 80); if (bd) r.bend = bd; } });
+      if (bd) { Be(); made = made.map(function (p) { return piece(p.id) || p; }); }
       return { ok: true, pieces: made.map(pinfo), critDpBefore: before, critDpAfter: critDp(),
         summary: "Preview: " + code(us.sys) + " " + sid + " drops " + Math.round(drop * 1000) + " mm at " + at.toFixed(2).replace(".", ",") + " m" + (back != null ? " and comes back up at " + back.toFixed(2).replace(".", ",") + " m" : "") + " – vertical piece(s) " + made.map(function (p) { return p.id; }).join(", ") + ". Accept or reject." + (r1.zUK != null ? voidCheck(r1.zUK) : "") };
     });
@@ -311,7 +313,7 @@
     return preview("Vertical piece " + id + " edited", { name: "edit_vertical_piece", args: a }, function () {
       var msgs = [];
       var r = rec(id);
-      if (a.bend != null && a.bend !== "") { if (a.bend === "auto") delete r.bend; else r.bend = String(a.bend); }
+      if (a.bend != null && a.bend !== "") { if (String(a.bend) === "auto") delete r.bend; else if (["15", "30", "45", "90"].indexOf(String(+a.bend)) >= 0) r.bend = String(+a.bend); else msgs.push("bend must be 15, 30, 45, 90 or auto"); }
       if (a.rd != null && a.rd !== "") r.rd = +a.rd;
       if (a.note != null) { if (a.note) r.note = String(a.note).slice(0, 80); else delete r.note; }
       if (a.height_mm != null && a.height_mm !== "") { var m = setHeight(id, +a.height_mm / 1000); if (m) msgs.push(m); }

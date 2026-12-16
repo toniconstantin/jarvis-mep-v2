@@ -51,7 +51,7 @@ test("pieces: stored VP ids, dip 2×45°, terminal 1×90°, AHU 1×90°; Δp = R
   for (const p of V.list) assert.match(p.id, /^VP\d+$/);
   assert.equal(new Set(V.list.map((p) => p.id)).size, V.list.length);
   assert.equal(k("dip").length, 2);
-  for (const p of k("dip")) { assert.equal(p.elbows, 2); assert.equal(p.angle, 45); assert.equal(p.L, 0.3); near(p.zeta, 0.21, 1e-9); near(p.dpZ, 4.2, 1e-9); }
+  for (const p of k("dip")) { assert.equal(p.elbows, 2); assert.equal(p.angle, 45); assert.equal(p.rise, 0.3); assert.equal(p.L, 0.424); assert.equal(p.run, 0.3); near(p.zeta, 0.21, 1e-9); near(p.dpZ, 4.2, 1e-9); }
   assert.equal(V.pieces[V.byKey["b|S2"]].dir, "down");
   assert.equal(V.pieces[V.byKey["c|S3"]].dir, "up");
   assert.equal(V.pieces[V.byKey["c|S3"]].parent, "S2");
@@ -87,7 +87,7 @@ test("stored pieces: saved in net.verts, same ids after save/reload, own propert
   assert.equal(syncStored(raw, verticalPieces(raw, U, OPT)), false, "no rewrite when nothing changed");
   const dipId = V1.byKey["b|S2"];
   assert.deepEqual(Object.keys(raw.verts).sort(), V1.list.map((p) => p.id).sort());
-  assert.equal(raw.verts[dipId].kind, "dip"); assert.equal(raw.verts[dipId].L, 0.3); assert.equal(raw.verts[dipId].angle, 45);
+  assert.equal(raw.verts[dipId].kind, "dip"); assert.equal(raw.verts[dipId].L, 0.424); assert.equal(raw.verts[dipId].angle, 45);
   // own properties: 90° elbows, smooth radius, note
   raw.verts[dipId].bend = "90"; raw.verts[dipId].rd = 1.5; raw.verts[dipId].note = "beam";
   // save / reload (JSON) keeps ids and properties
@@ -198,7 +198,7 @@ test("Vertical tool: click a duct → split + drop 250 mm, the new piece is sele
   ctx.jmVertToolClick({});
   assert.equal(ctx.ve.type, "vert");
   const p = U.vert.pieces[ctx.ve.id];
-  assert.equal(p.kind, "offset"); assert.equal(p.dir, "down"); assert.equal(p.L, 0.25); assert.equal(p.x, 4);
+  assert.equal(p.kind, "offset"); assert.equal(p.dir, "down"); assert.equal(p.rise, 0.25); assert.equal(p.L, 0.354); assert.equal(p.x, 4);
   assert.equal(raw.verts[p.id].user, true);
   assert.ok(raw.nodes[p.node].vpSplit);
   assert.match(toast.pop(), /drops 250 mm/);
@@ -220,7 +220,7 @@ test("Vertical tool: click a duct → split + drop 250 mm, the new piece is sele
   assert.equal(P("pos").get(p.id), 2);
   // edit height −250 → −400 mm, elbows 90°, note, position 2 → 1.5 m
   ctx.Ne(() => P("dz").set(p.id, -400));
-  assert.equal(U.vert.pieces[p.id].L, 0.4);
+  assert.equal(U.vert.pieces[p.id].rise, 0.4); assert.equal(U.vert.pieces[p.id].L, 0.566);
   ctx.Ne(() => { P("bend").set(p.id, "90"); P("note").set(p.id, "beam 400"); P("pos").set(p.id, 1.5); });
   const e = U.vert.pieces[p.id];
   assert.equal(e.angle, 90); assert.equal(e.note, "beam 400"); assert.equal(e.x, 3.5);
@@ -247,7 +247,7 @@ test("app wiring: stored pieces solved before the fan roll-up; selection type ve
   assert.match(s15, /try\{jmVert\(st,U,raw,res,lv,eff\)\}/);
   assert.match(s15, /JR\.syncStored\(raw,vt\)/);
   assert.match(s15, /bendZeta:tab&&P&&P\.bendZeta\?P\.bendZeta:null/);
-  assert.match(s15, /m\.userData=\{kind:"vert",id:p\.id\}/);
+  assert.match(s15, /m\.userData=\{kind:"vert",id:id\}/);
   assert.match(s11, /let t=\{seg:\[\],vert:\[\]/);
   assert.match(s11, /function Nd\(t\)\{return t==="vert"\?/);
   assert.match(s09, /t\.type==="vert"\?!!\(Q\(\)\.verts&&Q\(\)\.verts\[t\.id\]\)/);
@@ -260,8 +260,8 @@ test("app wiring: stored pieces solved before the fan roll-up; selection type ve
   const jt = read("public/jarvis-tools.js");
   for (const n of ["get_vertical_pieces", "set_duct_elevation", "set_terminal_mount", "add_vertical_piece", "edit_vertical_piece", "delete_vertical_piece"]) assert.ok(jt.includes(n + ": { fn:"), n);
   const ie = read("public/ifc-export.js");
-  assert.match(ie, /vertical " \+ p\.kind/);
-  assert.match(ie, /type: "BEND", p: \[p\.x, p\.y, z\]/);
+  assert.match(ie, /"vertical "\) \+ p\.kind/);
+  assert.match(ie, /type: "BEND", p: \[xy \? xy\[0\] : p\.x, xy \? xy\[1\] : p\.y, z\]/);
   assert.match(ie, /m\.links\.push/);
 });
 
@@ -310,4 +310,77 @@ test("IFC: vertical piece = IfcDuctSegment between two IfcDuctFitting BENDs, por
   const nestOwners = Object.keys(E).filter((k) => E[k].t === "IFCRELNESTS").map((k) => E[k].a.match(/#\d+/g)[0]);
   assert.equal(new Set(nestOwners).size, nestOwners.length);
   assert.match(text, /IFCDIRECTION\(\(0\.,0\.,-1\.\)\)|IFCDIRECTION\(\(0,0,-1\)\)/);
+});
+
+/* ---- P48: 15° / 30° elbows, sloped offsets (plan run, developed length), drawing + IFC ---- */
+test("15° and 30° elbows: selectable, ζ ordered 15 < 30 < 45 < 90, steeper when the plan run does not fit; auto stays 45°/90°", () => {
+  assert.deepEqual(VMOD.ELBOW_ANGLES, [15, 30, 45, 90]);
+  assert.deepEqual(elbowPlan("dip", 0.3, "30"), { n: 2, angle: 30 });
+  assert.deepEqual(elbowPlan("offset", 0.15, "15"), { n: 2, angle: 15 });
+  assert.deepEqual(elbowPlan("dip", 0.3), { n: 2, angle: 45 });
+  // 15° would need 0,3 / tan 15° = 1,12 m of plan run; only 0,6 m available → 30° (0,52 m)
+  assert.deepEqual(elbowPlan("dip", 0.3, "15", false, null, 0.6), { n: 2, angle: 30 });
+  assert.deepEqual(elbowPlan("dip", 0.3, "15", false, null, 0.1), { n: 2, angle: 90 });
+  for (const sh of ["round", "rect"]) {
+    const z = [15, 30, 45, 90].map((a) => elbowZeta(a, { shape: sh }));
+    for (let i = 1; i < z.length; i++) assert.ok(z[i - 1] < z[i], sh + " " + z.join(" "));
+  }
+  near(VMOD.slopeRun(0.3, 30), 0.52, 0.001); near(VMOD.slopeRun(0.3, 15), 1.12, 0.001); assert.equal(VMOD.slopeRun(0.3, 90), 0);
+  const ui = read("public/vertical-ui.js");
+  assert.match(ui, /\["15", "15°"\], \["30", "30°"\], \["45", "45°"\], \["90", "90°"\]/);
+  assert.doesNotMatch(ui, /auto \(45° offset ≤ 0,5 m\)/);
+  const jt = read("public/jarvis-tools.js");
+  assert.equal((jt.match(/\["15", "30", "45", "90", "auto"\]/g) || []).length, 2, "add_ and edit_vertical_piece both take 15/30");
+});
+
+test("sloped dip: run = rise / tan α along the duct, developed length on the slope, stored with the piece", () => {
+  const { raw, U } = line();
+  raw.verts = {};
+  const V0 = verticalPieces(raw, U, OPT);
+  syncStored(raw, V0);
+  const id = V0.list.find((p) => p.kind === "dip").id;
+  raw.verts[id].bend = "30";
+  const V = verticalPieces(raw, U, OPT);
+  const p = V.pieces[id];
+  assert.equal(p.angle, 30); assert.equal(p.rise, 0.3); near(p.run, 0.52, 0.001); near(p.L, 0.6, 0.001);
+  assert.equal(Math.abs(p.dx) + Math.abs(p.dy), 1, "slope runs along the duct axis (x here)");
+  assert.equal(p.dy, 0);
+});
+
+test("3D: offsets drawn as elbow – sloped straight – elbow sweeps, neighbouring ducts trimmed to the elbows, fittings outlined", () => {
+  const s15 = read("public/js/15-app-routing-fns.js");
+  assert.match(s15, /function jmSweep\(/);
+  assert.match(s15, /jmSweep\(jmBez\(A0,C0,B0\)/);
+  assert.match(s15, /jmSweep\(jmBez\(A1,C1,B1\)/);
+  assert.match(s15, /jmSweep\(\[B0,A1\]/);
+  assert.match(s15, /jmSetNear\(mS,N,\[B1\.x,-B1\.z\]\)/);
+  assert.match(s15, /function jmFitEdges\(\)/);
+  assert.doesNotMatch(s15, /jmVertBox/, "no box stand-ins for vertical pieces");
+  assert.doesNotMatch(s15, /16764032/, "no translucent/yellow selection block");
+  const html = read("public/jarvis.html");
+  assert.match(html, /\["js\/15-app-routing-fns\.js",(\d+)\]/);
+  assert.ok(+html.match(/\["js\/15-app-routing-fns\.js",(\d+)\]/)[1] >= 27);
+});
+
+test("IFC: sloped 30° offset = inclined IfcDuctSegment between two 30° BENDs, SlopeRun in Jarvis_Vertical", () => {
+  const base = { projectName: "t", buildingName: "t", guidSeed: "t", originOffset: [0, 0], fileName: "t.ifc", timestamp: "2026-12-16T10:00:00",
+    storeys: [{ id: "EG", name: "EG", elev: 0 }], terminals: [], ahus: [], inline: [], ahuOfKey: {} };
+  const h = (id, p1, p2, kIn, kOut) => ({ id, st: "EG", name: "ABL " + id, sys: "ETA", Q: 400, v: 3, R: 0.8, shape: "round", w: 0.2, h: 0.2, Lfull: 2, p1, p2, kIn, kOut });
+  const m = { ...base,
+    fittings: [
+      { key: "EG:n", id: "VP1/1", name: "BEND 30° VP1/1", st: "EG", sys: "ETA", type: "BEND", p: [2, 0, 2.5], w: 0.2, w2: 0.2, shape: "round", height: 0.2, Q: 400, angle: 30, zeta: 0.15, vert: "VP1" },
+      { key: "EG:n#VP1:e1", id: "VP1/2", name: "BEND 30° VP1/2", st: "EG", sys: "ETA", type: "BEND", p: [2.52, 0, 2.2], w: 0.2, w2: 0.2, shape: "round", height: 0.2, Q: 400, angle: 30, zeta: 0.15, vert: "VP1" }],
+    links: [],
+    segments: [h("S1", [0, 0, 2.5], [1.95, 0, 2.5], "EG:a", "EG:n"),
+      { id: "VP1", st: "EG", name: "ABL sloped 30° dip VP1", sys: "ETA", Q: 400, v: 3.6, R: 0.9, shape: "round", w: 0.2, h: 0.2, Lfull: 0.6, p1: [2.05, 0, 2.47], p2: [2.47, 0, 2.23], kIn: "EG:n", kOut: "EG:n#VP1:e1",
+        vert: { kind: "dip", elbows: 2, angle: 30, zeta: 0.15, dp: 3, zLo: 2.2, zHi: 2.5, run: 0.52 } },
+      h("S2", [2.6, 0, 2.2], [4, 0, 2.2], "EG:n#VP1:e1", "EG:b")] };
+  const { text, stats } = buildIfc(m);
+  assert.equal(stats.classes.IFCDUCTSEGMENT, 3);
+  assert.equal((text.match(/'BendAngle',\$,IFCLABEL\('30'\)/g) || []).length, 2);
+  assert.match(text, /'ElbowAngle',\$,IFCREAL\(30\.\)/);
+  assert.match(text, /'SlopeRun',\$,IFCLENGTHMEASURE\(0\.52\)/);
+  // the sloped segment's axis is inclined: x and z components both non-zero (cos 30°, −sin 30°)
+  const dirs = [...text.matchAll(/IFCDIRECTION\(\(([-\d.E]+),([-\d.E]+),([-\d.E]+)\)\)/g)].map((d) => d.slice(1).map(Number));
+  assert.ok(dirs.some((d) => Math.abs(d[0] - 0.866) < 0.01 && Math.abs(d[2] + 0.5) < 0.01), JSON.stringify(dirs));
 });

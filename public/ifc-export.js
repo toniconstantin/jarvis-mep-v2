@@ -140,11 +140,11 @@
         var key = st + ":" + p.node, base = st + ":" + p.node + "#" + p.id, sysK = sysOk(p.sys);
         var size = Math.max(0.08, p.shape === "round" ? p.w : Math.max(p.w, p.h)), half = (p.shape === "round" ? p.w : p.h) / 2;
         var info = segInfo[st + ":" + p.seg];
-        var elbow = function (k, z, n) {
-          m.fittings.push({ key: k, id: p.id + "/" + n, name: "BEND " + p.angle + "° " + p.id + "/" + n, st: st, sys: sysK, type: "BEND", p: [p.x, p.y, z], w: p.w, w2: p.shape === "round" ? p.w : p.h, shape: p.shape, height: Math.max(0.08, 2 * half), Q: p.Q, angle: p.angle, zeta: p.zeta, vert: p.id });
+        var elbow = function (k, z, n, xy) {
+          m.fittings.push({ key: k, id: p.id + "/" + n, name: "BEND " + p.angle + "° " + p.id + "/" + n, st: st, sys: sysK, type: "BEND", p: [xy ? xy[0] : p.x, xy ? xy[1] : p.y, z], w: p.w, w2: p.shape === "round" ? p.w : p.h, shape: p.shape, height: Math.max(0.08, 2 * half), Q: p.Q, angle: p.angle, zeta: p.zeta, vert: p.id });
           fitHalf[k] = half; m.app.vertElbows++;
         };
-        var k0, k1, e0 = false, e1 = false;
+        var k0, k1, e0 = false, e1 = false, slope = null;
         if (p.kind === "terminal") {
           termDrop[key] = p;
           k0 = base + ":e0"; elbow(k0, p.z0, 1); e0 = true; rekey(info, key, k0);
@@ -152,16 +152,30 @@
         } else if (p.kind === "source") {
           k0 = key; k1 = base + ":e1"; elbow(k1, p.z1, 1); e1 = true; rekey(info, key, k1);
         } else {
-          k1 = base + ":e1"; elbow(k1, p.z1, 2); e1 = true; rekey(info, key, k1);
-          if (fitHalf[key] != null) { k0 = base + ":e0"; elbow(k0, p.z0, 1); m.links.push({ a: key, b: k0, sys: sysK }); }
-          else { k0 = key; elbow(k0, p.z0, 1); }
+          // P48: offsets / dips at 15/30/45° are sloped: elbow 1 at the duct height, sloped straight piece along the duct
+          // direction (plan run = rise / tan α), elbow 2 at the other height; the horizontal duct after it starts behind elbow 2.
+          var run = (p.elbows === 2 && p.angle < 90 && +p.run > 0.01) ? +p.run : 0, ux = +p.dx || 0, uy = +p.dy || 0;
+          if (!ux && !uy) run = 0;
+          var a0 = fitHalf[key] != null ? fitHalf[key] : 0, C0 = run ? [p.x + ux * a0, p.y + uy * a0] : null, C1 = run ? [C0[0] + ux * run, C0[1] + uy * run] : null;
+          k1 = base + ":e1"; elbow(k1, p.z1, 2, C1); e1 = true; rekey(info, key, k1);
+          if (fitHalf[key] != null) { k0 = base + ":e0"; elbow(k0, p.z0, 1, C0); m.links.push({ a: key, b: k0, sys: sysK }); }
+          else { k0 = key; elbow(k0, p.z0, 1, C0); }
           e0 = true;
+          if (run) slope = { C0: C0, C1: C1, run: run };
+          if (run) fitHalf[k1] = a0 + run + half;
         }
         var dn = p.z1 < p.z0 ? -1 : 1, cap = Math.max(0, (p.L - 0.02) / 2);
         var t0 = e0 ? Math.min(half, cap) : 0, t1 = e1 ? Math.min(half, cap) : 0;
         m.app.vertLenM += p.L; m.app.vertPieces++;
-        m.segments.push({ id: p.id, st: st, name: (SYSN[p.sys] || "duct") + " vertical " + p.kind + " " + p.id, sys: sysK, Q: p.Q, v: p.v, R: p.R, shape: p.shape, w: p.w, h: p.shape === "round" ? p.w : p.h, Lfull: p.L,
-          p1: [p.x, p.y, p.z0 + dn * t0], p2: [p.x, p.y, p.z1 - dn * t1], kIn: k0, kOut: k1, vert: { kind: p.kind, elbows: p.elbows, angle: p.angle, zeta: p.zeta, dp: p.dp, zLo: p.zLo, zHi: p.zHi } });
+        var P1 = [p.x, p.y, p.z0 + dn * t0], P2 = [p.x, p.y, p.z1 - dn * t1];
+        if (slope) {
+          var vx = slope.C1[0] - slope.C0[0], vy = slope.C1[1] - slope.C0[1], vz = p.z1 - p.z0, vl = Math.hypot(vx, vy, vz) || 1;
+          var tt = Math.min(half * Math.tan(p.angle * Math.PI / 360) + 0.02, Math.max(0, vl / 2 - 0.01));
+          P1 = [slope.C0[0] + vx / vl * tt, slope.C0[1] + vy / vl * tt, p.z0 + vz / vl * tt];
+          P2 = [slope.C1[0] - vx / vl * tt, slope.C1[1] - vy / vl * tt, p.z1 - vz / vl * tt];
+        }
+        m.segments.push({ id: p.id, st: st, name: (SYSN[p.sys] || "duct") + " " + (slope ? "sloped " + p.angle + "° " : "vertical ") + p.kind + " " + p.id, sys: sysK, Q: p.Q, v: p.v, R: p.R, shape: p.shape, w: p.w, h: p.shape === "round" ? p.w : p.h, Lfull: p.L,
+          p1: P1, p2: P2, kIn: k0, kOut: k1, vert: { kind: p.kind, elbows: p.elbows, angle: p.angle, zeta: p.zeta, dp: p.dp, zLo: p.zLo, zHi: p.zHi, run: slope ? slope.run : 0 } });
       });
     });
 
@@ -230,7 +244,7 @@
   function fileNameFor(m) { return (String(m.projectName).replace(/ß/g, "ss").normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^_+|_+$/g, "") || "jarvis") + "-MEP.ifc"; }
 
   function build(opts) {
-    return import("./ifc/ifcExport.js?v=7").then(function (mod) {
+    return import("./ifc/ifcExport.js?v=8").then(function (mod) {
       var model = buildModel(opts);
       model.fileName = fileNameFor(model);
       var out = mod.buildIfc(model, {});
