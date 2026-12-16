@@ -838,7 +838,7 @@
     return sizedPreview(q, duty);
   }
   function sizeLocked(s) {
-    return !!(s && (s.sizeLock || s.locked || s.manual));
+    return !!(s && (s.sizeLock || s.locked || s.pinned || s.manual));
   }
   function hasSize(s) {
     return !!(s && (s.wMm || s.hMm || s.dMm || s.w || s.h));

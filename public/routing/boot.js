@@ -1,8 +1,9 @@
 import { routeTree, routeVariants, runSelfTest, crossCount, DEFAULT_WEIGHTS, laneApart, mergeDoubled } from "./routeCore.js?v=10";
 import { fromProject } from "./fromProject.js";
 import { assignLayers, plenumOf, planCrossings, clashes3d, plenumClearance, insulMm } from "./layers.js?v=6";
-import { breakNewLoops, loopSegments, dropRunFrom } from "./netLoopGuard.js?v=2";
-import { separateParallel } from "./sideBySide.js?v=2";
+import { breakNewLoops, loopSegments, dropRunFrom } from "./netLoopGuard.js?v=3";
+import { separateParallel } from "./sideBySide.js?v=3";
+import { pinnedInRunFrom } from "../pins/core.js?v=1";
 import { parallelOverlaps, plantRoomsOf, plantExcludeOf } from "./layers.js?v=6";
 import { verticalPieces, applyToPaths, verticalSummary, verticalFindings, dzForBottom, syncStored, storedRecords, dzForPieceHeight, pointAlong, elbowZeta, elbowPlan } from "./vertical.js?v=4";
 import { voidCentre, zFromDz, dzFromZ, segElevation, storeyElevations, fmtLevel, elevationFindings, elevationSummary } from "./elevation.js?v=1";
@@ -106,7 +107,7 @@ function installLoopGuard() {
   if (typeof gv("rsWrite") !== "function" || typeof gv("Q") !== "function") return false;
   const ow = gv("rsWrite");
   if (!ow.__jmLoop) {
-    const w = function (job) { try { logOcc(job); } catch (e) {} try { dropOldRun(job); } catch (e) { console.warn("replace run", e); } const s0 = snap(); const r = ow.apply(this, arguments); guardAfter(s0); try { sideBySide(); } catch (e) { console.warn("side by side", e); } return r; };
+    const w = function (job) { try { const rid = job && job.riser && job.riser.nodeId, pn = rid ? pinnedInRunFrom(gv("Q")(), rid) : []; if (pn.length) { job.pinSkip = pn; (window.__jmPinSkipLog || (window.__jmPinSkipLog = [])).push({ storey: gv("G"), zone: job.zone && job.zone.id, sys: job.sys || null, pinned: pn.slice(0, 20) }); console.info("pins: zone " + ((job.zone && job.zone.id) || rid) + " keeps its run, " + pn.length + " pinned duct(s)"); return null; } } catch (e) { console.warn("pins", e); } try { logOcc(job); } catch (e) {} try { dropOldRun(job); } catch (e) { console.warn("replace run", e); } const s0 = snap(); const r = ow.apply(this, arguments); guardAfter(s0); try { sideBySide(); } catch (e) { console.warn("side by side", e); } return r; };
     w.__jmLoop = true; setGlobal("rsWrite", w);
   }
   for (const name of ["rtAccept", "rrFixAccept", "rrReAccept"]) {

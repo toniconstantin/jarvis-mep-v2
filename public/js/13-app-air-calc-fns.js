@@ -363,7 +363,7 @@ gd=function(Q,e){
 Jf=function(Q,e){return sizeAware(Q,e||{})};
 kC=function(Q,seg,n){
   seg=seg||{};n=n||{};
-  var pin=!!(seg.sizeLock||seg.locked);
+  var pin=!!(seg.sizeLock||seg.locked||seg.pinned);
   if(pin&&(seg.dMm>0||(seg.shape==="round"&&seg.wMm>0&&!(seg.hMm>0))))return sizeSection(Q,{vmax:n.vmax,rmax:n.rmax,k:n.k,shape:"round",lockD:(seg.dMm||seg.wMm)/1000});
   if(pin&&seg.shape==="round"&&seg.wMm>0)return sizeSection(Q,{vmax:n.vmax,rmax:n.rmax,k:n.k,shape:"round",lockD:seg.wMm/1000});
   if(pin&&seg.wMm>0&&seg.hMm>0)return sizeSection(Q,{vmax:n.vmax,rmax:n.rmax,k:n.k,shape:"rect",lockW:seg.wMm/1000,lockH:seg.hMm/1000});
@@ -639,7 +639,7 @@ function sizeRiserPiece(riser,Q,settings){
 }
 function sizeRiserPiece0(riser,Q,settings){
   settings=settings||(ce&&ce.settings)||{};
-  var pin=!!(riser&&(riser.sizeLock||riser.locked));
+  var pin=!!(riser&&(riser.sizeLock||riser.locked||riser.pinned));
   if(pin&&(riser.dMm>0||(riser.shape==="round"&&riser.wMm>0&&!(riser.hMm>0))))return sizeSection(Q,{vmax:settings.vmax,rmax:settings.rmax,k:settings.k,shape:"round",lockD:(riser.dMm||riser.wMm)/1000});
   if(pin&&riser.wMm>0&&riser.hMm>0)return sizeSection(Q,{vmax:settings.vmax,rmax:settings.rmax,k:settings.k,shape:"rect",lockW:riser.wMm/1000,lockH:riser.hMm/1000});
   let vmax=settings.vmax>0?+settings.vmax:5;
