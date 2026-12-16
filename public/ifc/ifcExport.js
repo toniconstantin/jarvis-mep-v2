@@ -145,6 +145,7 @@ export function buildIfc(model, opts = {}) {
     flow: (name, m3h) => prop(name, "IFCVOLUMETRICFLOWRATEMEASURE", num(m3s(m3h))),
     vel: (name, v) => prop(name, "IFCLINEARVELOCITYMEASURE", num(v)),
     pres: (name, v) => prop(name, "IFCPRESSUREMEASURE", num(v)),
+    lenS: (name, v) => prop(name, "IFCLENGTHMEASURE", num(v)),
     power: (name, v) => prop(name, "IFCPOWERMEASURE", num(v)),
   };
   function addPset(target, name, props, key) {
@@ -246,6 +247,8 @@ export function buildIfc(model, opts = {}) {
     const rep = shapeOf([solid(prof(s.shape, s.w, s.h, !vertical), L, 0, style("sys-" + (s.sys || "x"), s.sys ? SYS[s.sys].rgb : GREY))]);
     const e = product("IFCDUCTSEGMENT", "seg:" + s.id, s.name, null, pl, rep, ".RIGIDSEGMENT.", st, s.sys, s.id);
     addPset(e, "Jarvis_Ventilation", elemFlowProps({ sys: s.sys, Q: s.Q, v: s.v, R: s.R, shape: s.shape, w: s.w, h: s.h, id: s.id, lenFull: s.Lfull, extra: { Vertical: vertical ? "yes" : "" } }), "seg:" + s.id);
+    // P45: absolute elevations (m from the building ±0.00, the IfcBuilding placement frame) for coordination
+    if (s.elev && !vertical) addPset(e, "Jarvis_Elevation", [P.lenS("AxisElevation", s.elev.axis), P.lenS("BottomElevation", s.elev.uk), P.lenS("TopElevation", s.elev.ok), P.lenS("BottomElevationInsulated", s.elev.ukIns), P.lenS("BottomElevationAboveFloor", s.elev.ukRel), P.label("Reference", "building +-0.00")], "seg:" + s.id);
     const q = add("IFCQUANTITYLENGTH('Length',$,$," + num(L) + ",$)");
     const q2 = add("IFCQUANTITYAREA('CrossSectionArea',$,$," + num(s.shape === "round" ? Math.PI * s.w * s.w / 4 : s.w * s.h) + ",$)");
     const qs = add("IFCELEMENTQUANTITY(" + gid("qto:" + s.id) + "," + owner + ",'Qto_DuctSegmentBaseQuantities',$,$,(" + q + "," + q2 + "))");
