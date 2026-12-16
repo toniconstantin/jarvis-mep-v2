@@ -1,11 +1,11 @@
-import { routeTree, routeVariants, runSelfTest, crossCount, DEFAULT_WEIGHTS } from "./routeCore.js?v=9";
+import { routeTree, routeVariants, runSelfTest, crossCount, DEFAULT_WEIGHTS, laneApart, mergeDoubled } from "./routeCore.js?v=10";
 import { fromProject } from "./fromProject.js";
-import { assignLayers, plenumOf, planCrossings, clashes3d, plenumClearance, insulMm } from "./layers.js?v=5";
+import { assignLayers, plenumOf, planCrossings, clashes3d, plenumClearance, insulMm } from "./layers.js?v=6";
 import { breakNewLoops, loopSegments, dropRunFrom } from "./netLoopGuard.js?v=2";
 import { separateParallel } from "./sideBySide.js?v=2";
-import { parallelOverlaps } from "./layers.js?v=5";
+import { parallelOverlaps, plantRoomsOf, plantExcludeOf } from "./layers.js?v=6";
 
-window.JarvisRoute = { separateParallel, parallelOverlaps, routeTree, routeVariants, runSelfTest, crossCount, fromProject, DEFAULT_WEIGHTS, assignLayers, plenumOf, planCrossings, clashes3d, plenumClearance, insulMm, breakNewLoops, loopSegments };
+window.JarvisRoute = { plantRoomsOf, plantExcludeOf, laneApart, mergeDoubled, separateParallel, parallelOverlaps, routeTree, routeVariants, runSelfTest, crossCount, fromProject, DEFAULT_WEIGHTS, assignLayers, plenumOf, planCrossings, clashes3d, plenumClearance, insulMm, breakNewLoops, loopSegments };
 
 /* P42 — NET-LOOP guard: every router write (Route storey, Route rooms, Fix, Reroute) drops the new
    segments that would close a loop with the existing network, then prunes the dead-end stubs.
@@ -69,12 +69,42 @@ window.__jmSeparate = function (st) {
   try { Be(); } catch (e) {}
   return { ok: true, runs: res && res.shiftedRuns, merged: res && res.merged.length, jogs: res && res.jogs.length, remaining: res && res.remaining, summary: "Preview: " + (res ? res.shiftedRuns : 0) + " ABL run(s) moved beside ZUL" + (res && res.merged.length ? ", " + res.merged.length + " doubled branch(es) merged into one trunk" : "") + (res && res.remaining ? ", " + res.remaining + " overlap(s) left" : "") + " – accept or reject the proposal" };
 };
+/* P44 — occupancy fallback: the router only runs along an occupied duct when a terminal is unreachable otherwise.
+   Each written route that needed it is logged and shown as a ROUTE-OCC finding on its storey. */
+function logOcc(job) {
+  const v = job && job.variants && job.variants[job.i || 0], r = v && v.result;
+  const st = gv("G"), log = window.__jmOccLog || (window.__jmOccLog = {});
+  const rec = { sys: job.sys || null, riser: job.riser && job.riser.nodeId || null, fallback: (r && r.occupancyFallback) || [], sideBySide: (r && r.sideBySide) || null };
+  // keyed per run: the last write of a run (the accepted one) wins; preview writes of the same run are replaced
+  (log[st] || (log[st] = {}))[(rec.sys || "") + "@" + (rec.riser || "")] = rec;
+}
+function installOccFindings() {
+  const o = gv("jmLayerFindings");
+  if (typeof o !== "function" || o.__jmOcc) return !!(o && o.__jmOcc);
+  const w = function () {
+    const out = o.apply(this, arguments) || [];
+    const st = gv("G"), recs = Object.values((window.__jmOccLog || {})[st] || {});
+    const fb = recs.flatMap(r => r.fallback.map(p => ({ ...p, sys: r.sys })));
+    if (fb.length) out.push({ lvl: "warn", rule: "ROUTE-OCC", msg: "ROUTE-OCC: " + fb.length + " branch(es) could only be routed along an occupied duct (no free lane). Check these places: move a duct, widen the corridor lane or route them by hand.", items: fb.map(p => ({ text: (p.sys === "ETA" ? "ABL" : "ZUL") + " along an occupied duct" + (p.room ? " · room " + p.room : ""), x: p.x, y: p.y })) });
+    return out;
+  };
+  w.__jmOcc = true; setGlobal("jmLayerFindings", w);
+  return true;
+}
+/* P44 — plant / AHU / technical rooms of a storey (by DIN 277 TF, name or the AHU's room) stay out of void sizing. */
+window.jmPlantOf = function (st, raw) {
+  try {
+    const L = gv("$e"), rooms = (L && L[st] && L[st].data && L[st].data.rooms) || [];
+    const src = Object.values(raw.nodes || {}).filter(n => n && n.kind === "source").map(n => [n.x, n.y]);
+    return plantExcludeOf(raw, rooms, src);
+  } catch (e) { return null; }
+};
 function snap() { const N = Q(); return { s: new Set(Object.keys(N.segs)), n: new Set(Object.keys(N.nodes)) }; }
 function installLoopGuard() {
   if (typeof gv("rsWrite") !== "function" || typeof gv("Q") !== "function") return false;
   const ow = gv("rsWrite");
   if (!ow.__jmLoop) {
-    const w = function (job) { try { dropOldRun(job); } catch (e) { console.warn("replace run", e); } const s0 = snap(); const r = ow.apply(this, arguments); guardAfter(s0); try { sideBySide(); } catch (e) { console.warn("side by side", e); } return r; };
+    const w = function (job) { try { logOcc(job); } catch (e) {} try { dropOldRun(job); } catch (e) { console.warn("replace run", e); } const s0 = snap(); const r = ow.apply(this, arguments); guardAfter(s0); try { sideBySide(); } catch (e) { console.warn("side by side", e); } return r; };
     w.__jmLoop = true; setGlobal("rsWrite", w);
   }
   for (const name of ["rtAccept", "rrFixAccept", "rrReAccept"]) {
@@ -135,8 +165,8 @@ function installPlenumView() {
   return true;
 }
 (function start() {
-  let a = installLoopGuard(), b = installPlenumView();
-  if (a && b) return;
+  let a = installLoopGuard(), b = installPlenumView(), c = installOccFindings();
+  if (a && b && c) return;
   let n = 0;
-  const iv = setInterval(() => { a = a || installLoopGuard(); b = b || installPlenumView(); if ((a && b) || ++n > 80) clearInterval(iv); }, 500);
+  const iv = setInterval(() => { a = a || installLoopGuard(); b = b || installPlenumView(); c = c || installOccFindings(); if ((a && b && c) || ++n > 80) clearInterval(iv); }, 500);
 })();
