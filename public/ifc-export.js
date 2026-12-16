@@ -67,20 +67,6 @@
       }
     });
 
-    // 2a) P46: vertical pieces inside a storey (dips, offsets, AHU connections, terminal drops)
-    var termDrop = {};
-    sts.forEach(function (st) {
-      var V = U[st].vert;
-      if (!V) return;
-      V.list.forEach(function (p) {
-        var key = st + ":" + p.node;
-        if (p.kind === "terminal") termDrop[key] = p;
-        m.app.vertLenM = (m.app.vertLenM || 0) + p.L; m.app.vertPieces = (m.app.vertPieces || 0) + 1;
-        m.segments.push({ id: p.id, st: st, name: (SYSN[p.sys] || "duct") + " vertical " + p.kind + " " + p.node, sys: sysOk(p.sys), Q: p.Q, v: p.v, R: p.R, shape: p.shape, w: p.w, h: p.shape === "round" ? p.w : p.h, Lfull: p.L,
-          p1: [p.x, p.y, p.z0], p2: [p.x, p.y, p.z1], kIn: key + "#v0", kOut: key + "#v1", vert: { kind: p.kind, elbows: p.elbows, dp: p.dp, zLo: p.zLo, zHi: p.zHi } });
-      });
-    });
-
     // 2) risers: vertical pieces between storeys
     var pieces = [];
     var SN = (typeof sn !== "undefined" && sn && sn.risers) || {};
@@ -138,6 +124,45 @@
           m.app.perStorey[st].fittings++;
         }
       }
+    });
+
+    // 3b) P47: vertical pieces inside a storey (dips, offsets, AHU connections, terminal drops) = stored network pieces.
+    //     Each one is a vertical IfcDuctSegment between its elbows (IfcDuctFitting .BEND.), in one port chain with the
+    //     horizontal ducts: duct / junction → elbow → vertical segment → elbow → duct (terminal / AHU at the free end).
+    var termDrop = {};
+    m.links = m.links || [];
+    m.app.vertPieces = 0; m.app.vertLenM = 0; m.app.vertElbows = 0;
+    var rekey = function (info, from, to) { if (!info) return; if (info.inKey === from) info.inKey = to; else if (info.outKey === from) info.outKey = to; };
+    sts.forEach(function (st) {
+      var Vv = U[st].vert;
+      if (!Vv) return;
+      Vv.list.forEach(function (p) {
+        var key = st + ":" + p.node, base = st + ":" + p.node + "#" + p.id, sysK = sysOk(p.sys);
+        var size = Math.max(0.08, p.shape === "round" ? p.w : Math.max(p.w, p.h)), half = (p.shape === "round" ? p.w : p.h) / 2;
+        var info = segInfo[st + ":" + p.seg];
+        var elbow = function (k, z, n) {
+          m.fittings.push({ key: k, id: p.id + "/" + n, name: "BEND " + p.angle + "° " + p.id + "/" + n, st: st, sys: sysK, type: "BEND", p: [p.x, p.y, z], w: p.w, w2: p.shape === "round" ? p.w : p.h, shape: p.shape, height: Math.max(0.08, 2 * half), Q: p.Q, angle: p.angle, zeta: p.zeta, vert: p.id });
+          fitHalf[k] = half; m.app.vertElbows++;
+        };
+        var k0, k1, e0 = false, e1 = false;
+        if (p.kind === "terminal") {
+          termDrop[key] = p;
+          k0 = base + ":e0"; elbow(k0, p.z0, 1); e0 = true; rekey(info, key, k0);
+          if (p.elbows >= 2) { k1 = base + ":e1"; elbow(k1, p.z1, 2); e1 = true; m.links.push({ a: k1, b: key, sys: sysK }); } else k1 = key;
+        } else if (p.kind === "source") {
+          k0 = key; k1 = base + ":e1"; elbow(k1, p.z1, 1); e1 = true; rekey(info, key, k1);
+        } else {
+          k1 = base + ":e1"; elbow(k1, p.z1, 2); e1 = true; rekey(info, key, k1);
+          if (fitHalf[key] != null) { k0 = base + ":e0"; elbow(k0, p.z0, 1); m.links.push({ a: key, b: k0, sys: sysK }); }
+          else { k0 = key; elbow(k0, p.z0, 1); }
+          e0 = true;
+        }
+        var dn = p.z1 < p.z0 ? -1 : 1, cap = Math.max(0, (p.L - 0.02) / 2);
+        var t0 = e0 ? Math.min(half, cap) : 0, t1 = e1 ? Math.min(half, cap) : 0;
+        m.app.vertLenM += p.L; m.app.vertPieces++;
+        m.segments.push({ id: p.id, st: st, name: (SYSN[p.sys] || "duct") + " vertical " + p.kind + " " + p.id, sys: sysK, Q: p.Q, v: p.v, R: p.R, shape: p.shape, w: p.w, h: p.shape === "round" ? p.w : p.h, Lfull: p.L,
+          p1: [p.x, p.y, p.z0 + dn * t0], p2: [p.x, p.y, p.z1 - dn * t1], kIn: k0, kOut: k1, vert: { kind: p.kind, elbows: p.elbows, angle: p.angle, zeta: p.zeta, dp: p.dp, zLo: p.zLo, zHi: p.zHi } });
+      });
     });
 
     // 4) emit segments (trimmed at fittings)
@@ -205,7 +230,7 @@
   function fileNameFor(m) { return (String(m.projectName).replace(/ß/g, "ss").normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^_+|_+$/g, "") || "jarvis") + "-MEP.ifc"; }
 
   function build(opts) {
-    return import("./ifc/ifcExport.js?v=6").then(function (mod) {
+    return import("./ifc/ifcExport.js?v=7").then(function (mod) {
       var model = buildModel(opts);
       model.fileName = fileNameFor(model);
       var out = mod.buildIfc(model, {});
