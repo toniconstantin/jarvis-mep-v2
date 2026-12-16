@@ -77,3 +77,107 @@ test("app wiring: panel module loaded, Jarvis tools propose and never accept by 
   assert.ok(!/accept: bool\("accept the result/.test(tools), "route_storey has no accept switch for the LLM");
   assert.match(tools, /a\._autoAccept !== true/);
 });
+
+
+// ---- P49: plan, partial accept, confidence, saved with the project ----
+import { planFromOps, partialOps, confidenceOf, exportProposals, importProposals, maxSeq, declineInPlan, groupKey } from "../public/proposals/core.js";
+
+const net = () => ({ storeys: { EG: { segs: { S1: { a: "N1", b: "N2", wMm: 400, hMm: 250, w: 0.4, h: 0.25 }, S2: { a: "N2", b: "N3", hMm: 200, sizeLock: true }, S3: { a: "N3", b: "N4", hMm: 200 } },
+  nodes: { N1: { kind: "riser", sys: "SUP", x: 0 }, N2: { kind: "joint", x: 1 }, N3: { kind: "joint", x: 2 }, N4: { kind: "terminal", roomNo: "117", sys: "SUP", x: 3 } } }, OG: { segs: {}, nodes: {} } }, settings: { vmax: 4 }, constraints: {} });
+
+test("plan: one item per changed object, solver re-sizing and untouched objects listed as kept", () => {
+  const a = net(), b = net();
+  b.storeys.EG.segs.S1.hMm = 200;                                   // engineer-visible edit
+  b.storeys.EG.segs.S3.w = 0.3; b.storeys.EG.segs.S3.h = 0.2;       // solver consequence only
+  b.storeys.EG.nodes.N5 = { kind: "terminal", roomNo: "118", sys: "SUP", x: 4 };
+  b.storeys.EG.segs.S9 = { a: "N3", b: "N5", hMm: 160 };
+  const ops = diffOps(a, b), pl = planFromOps(a, ops, { scope: scopeOf(ops) });
+  const keys = pl.changes.map(c => c.key).sort();
+  assert.deepEqual(keys, ["storeys/EG/nodes/N5", "storeys/EG/segs/S1", "storeys/EG/segs/S9"]);
+  const s1 = pl.changes.find(c => c.key.endsWith("S1"));
+  assert.equal(s1.kind, "edit"); assert.match(s1.detail, /hMm 250 → 200/); assert.match(s1.label, /EG duct S1/);
+  const n5 = pl.changes.find(c => c.key.endsWith("N5"));
+  assert.equal(n5.kind, "add"); assert.match(n5.label, /terminal N5 \(room 118\)/);
+  assert.ok(pl.kept.some(k => /only re-sized by the solver/.test(k.label)), "S3 re-size is a consequence");
+  assert.ok(pl.kept.some(k => /locked/.test(k.label) && /S2/.test(k.detail)), "locked S2 kept");
+  assert.ok(pl.kept.some(k => /EG: 2 duct\(s\), 4 node\(s\) unchanged/.test(k.label)), JSON.stringify(pl.kept));
+  assert.deepEqual(pl.refused, []);
+  assert.equal(groupKey(["storeys", "EG", "segs", "S1", "hMm"]), "storeys/EG/segs/S1");
+});
+
+test("partial accept: a declined new node takes its new duct with it, a kept old duct keeps its nodes", () => {
+  const a = net(), b = net();
+  b.storeys.EG.segs.S1.hMm = 200;
+  b.storeys.EG.nodes.N5 = { kind: "terminal", x: 4 }; b.storeys.EG.segs.S9 = { a: "N3", b: "N5" };
+  delete b.storeys.EG.segs.S3; delete b.storeys.EG.nodes.N4;
+  const ops = diffOps(a, b);
+  const r1 = partialOps(a, ops, ["storeys/EG/nodes/N5"]);
+  const s1 = applyOps(a, r1.ops);
+  assert.ok(r1.declined.includes("storeys/EG/segs/S9"), "new duct to the declined node is declined too");
+  assert.equal(s1.storeys.EG.segs.S1.hMm, 200, "the rest is applied");
+  assert.equal(s1.storeys.EG.segs.S9, undefined); assert.equal(s1.storeys.EG.nodes.N5, undefined);
+  const r2 = partialOps(a, ops, ["storeys/EG/segs/S3"]);               // keep the old duct S3
+  const s2 = applyOps(a, r2.ops);
+  assert.ok(s2.storeys.EG.segs.S3 && s2.storeys.EG.nodes.N4, "its end node N4 stays as well");
+  assert.ok(r2.declined.includes("storeys/EG/nodes/N4"));
+  for (const st of [s1, s2]) for (const sg of Object.values(st.storeys.EG.segs)) assert.ok(st.storeys.EG.nodes[sg.a] && st.storeys.EG.nodes[sg.b], "no dangling duct");
+});
+
+test("declined items move to refused with the engineer's reason", () => {
+  const pl = { changes: [{ key: "job:SUP:Z1", label: "ZUL · SH-1 run" }, { key: "job:ETA:Z1", label: "ABL · SH-1 run" }], kept: [], refused: [{ key: "x", label: "Flur 117", by: "jarvis", type: "failed", reason: "no route" }] };
+  declineInPlan(pl, ["job:ETA:Z1"], { "job:ETA:Z1": "ABL goes through the corridor ceiling instead" });
+  assert.deepEqual(pl.changes.map(c => c.key), ["job:SUP:Z1"]);
+  const r = pl.refused.find(x => x.by === "engineer");
+  assert.equal(r.label, "ABL · SH-1 run"); assert.equal(r.reason, "ABL goes through the corridor ceiling instead");
+});
+
+test("confidence: deterministic checks high, failed / unreached parts lower it, empty tool previews low", () => {
+  assert.equal(confidenceOf({ kind: "void", plan: { changes: [{}], refused: [] } }).level, "high");
+  const ok = confidenceOf({ kind: "routing", plan: { changes: [{}, {}], refused: [] } });
+  const bad = confidenceOf({ kind: "routing", plan: { changes: [{}], refused: [{ by: "jarvis", type: "failed" }, { by: "jarvis", type: "unreachable", count: 3 }] } });
+  assert.equal(ok.level, "high"); assert.ok(bad.score < ok.score - 0.2); assert.ok(bad.reasons.some(r => /could not be done/.test(r)) && bad.reasons.some(r => /3 room/.test(r)));
+  const declinedOnly = confidenceOf({ kind: "routing", plan: { changes: [{}], refused: [{ by: "engineer", reason: "no" }] } });
+  assert.equal(declinedOnly.score, ok.score, "what the engineer declined does not lower Jarvis' confidence");
+  assert.equal(confidenceOf({ kind: "tool", plan: { changes: [], kept: [], refused: [] } }).level, "low");
+});
+
+test("saved with the project: open ones keep ops, decided ones keep plan + note, open previews come back stale", () => {
+  const items = [
+    { id: "P001", kind: "sizing", summary: "flatter", status: "rejected", note: "keep 250 mm", ops: [{ op: "set", path: ["a"], value: 1 }], plan: { changes: [{ key: "k", label: "duct" }], kept: [], refused: [] }, confidence: { score: 0.8, level: "high", reasons: [] }, meta: {} },
+    { id: "P002", kind: "void", summary: "void", status: "pending", ops: [{ op: "set", path: ["settings", "plenumMmBy", "EG"], value: 400 }], scope: ["settings/plenumMmBy/EG"], baseHash: "abcd1234", meta: { type: "parked", storey: "EG", mm: 400 } },
+    { id: "P007", kind: "routing", summary: "Route storey EG", status: "pending", meta: { live: true, type: "rt", recompute: { fn: "rsStart", args: { storey: "EG" } }, planSig: "x" } },
+    { id: "P003", kind: "routing", summary: "part", status: "accepted", meta: { partial: { accepted: 1, declined: 1 } }, note: "ABL: corridor", plan: { changes: [], kept: [], refused: [{ by: "engineer", reason: "corridor" }] } }
+  ];
+  const file = JSON.parse(JSON.stringify(exportProposals(items)));
+  assert.equal(file.version, 1);
+  const back = importProposals(file);
+  const by = Object.fromEntries(back.map(p => [p.id, p]));
+  assert.equal(by.P001.status, "rejected"); assert.equal(by.P001.note, "keep 250 mm"); assert.equal(by.P001.ops.length, 0, "decided: no ops in the file");
+  assert.equal(by.P001.plan.changes[0].label, "duct"); assert.equal(by.P001.confidence.level, "high");
+  assert.equal(by.P002.status, "pending"); assert.equal(by.P002.ops.length, 1); assert.equal(by.P002.baseHash, "abcd1234");
+  assert.equal(by.P007.status, "stale", "an open preview is not in the file: recompute"); assert.equal(by.P007.meta.recompute.fn, "rsStart"); assert.equal(by.P007.meta.live, false);
+  assert.equal(by.P003.meta.partial.declined, 1); assert.equal(by.P003.plan.refused[0].reason, "corridor");
+  assert.ok(back.every(p => p.meta.restored));
+  assert.equal(maxSeq(back), 7);
+});
+
+test("loading an old project or garbage never throws", () => {
+  assert.deepEqual(importProposals(undefined), []);
+  assert.deepEqual(importProposals(null), []);
+  assert.deepEqual(importProposals({ items: [null, 3, "x", { id: 5 }] }), []);
+  const one = importProposals({ items: [{ id: "P9", status: "weird", kind: "nope", ops: [{ op: "x" }, { op: "set", path: ["a"], value: 1 }] }] });
+  assert.equal(one[0].status, "stale"); assert.equal(one[0].kind, "tool"); assert.equal(one[0].ops.length, 1);
+});
+
+test("app wiring: proposals saved in projectForSave / localStorage blob, read back in the loader; partial accept tool", () => {
+  const io = readFileSync(new URL("../public/js/07-app-project-io-fns.js", import.meta.url), "utf8");
+  const draw = readFileSync(new URL("../public/js/06-app-editor-draw-fns.js", import.meta.url), "utf8");
+  assert.match(io, /function jmProposalsOut\(\)/); assert.match(io, /function jmProposalsIn\(e\)/);
+  assert.match(io, /Object\.assign\(o,jmProposalsOut\(\)\);return stampFace\(o\)/, "projBlob (autosave, checkpoints)");
+  assert.match(draw, /\.\.\.jmProposalsOut\(\)\}\}/, "projectForSave / file save");
+  assert.match(draw, /delete e\.decisionSnapshots;jmProposalsIn\(e\);/, "loader");
+  const tools = readFileSync(new URL("../public/jarvis-tools.js", import.meta.url), "utf8");
+  assert.match(tools, /decline: \{ type: "array"/);
+  const boot = readFileSync(new URL("../public/proposals/boot.js", import.meta.url), "utf8");
+  for (const n of ["exportState", "importState", "refreshPlan"]) assert.ok(boot.includes(n + ","), n);
+});
