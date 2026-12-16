@@ -48,7 +48,7 @@
         if (!na || !nb) continue;
         m.app.segsTotal++;
         var sys = sysOk(s.sys || C.nodeSys[rs.a]);
-        var z = zc(st) + (+s.dz || 0);
+        var z = isFinite(+s.z) && s.z != null ? +s.z : zc(st) + (+s.dz || 0);   // P45: the stored absolute Z (same rule as the 3D view)
         var inN = na, outN = nb, inId = rs.a, outId = rs.b;
         if (s.up && s.down) {
           var up = s.up, dn = s.down;
@@ -60,7 +60,8 @@
         segDir[st + ":" + id] = L > 1e-6 ? [(outN.x - inN.x) / L, (outN.y - inN.y) / L] : [1, 0];
         if (L < 0.02) m.app.segsSkipped++;   // coincident end nodes: kept as a 2 cm stub so the port chain stays connected
         m.app.horizLenM += L;
-        segInfo[st + ":" + id] = { st: st, id: id, sys: sys, Q: s.Q, v: s.v, R: s.R, shape: s.shape === "round" ? "round" : "rect", w: +s.w, h: +s.h, z: z, inKey: st + ":" + inId, outKey: st + ":" + outId, inN: inN, outN: outN, L: L };
+        var hIns = (+s.zUK - (+s.zUKins || +s.zUK)) || 0;
+        segInfo[st + ":" + id] = { elev: { axis: r3(z), uk: r3(z - (+s.h || 0) / 2), ok: r3(z + (+s.h || 0) / 2), ukIns: r3(z - (+s.h || 0) / 2 - hIns), ukRel: r3(z - (+s.h || 0) / 2 - (+E[st].OKFF || 0)) }, st: st, id: id, sys: sys, Q: s.Q, v: s.v, R: s.R, shape: s.shape === "round" ? "round" : "rect", w: +s.w, h: +s.h, z: z, inKey: st + ":" + inId, outKey: st + ":" + outId, inN: inN, outN: outN, L: L };
         used[st + ":" + inId] = 1; used[st + ":" + outId] = 1;
         m.app.perStorey[st].segs++;
       }
@@ -133,7 +134,7 @@
       var tIn = Math.min(fitHalf[s.inKey] || 0, cap), tOut = Math.min(fitHalf[s.outKey] || 0, cap);
       var sysName = SYSN[s.sys] || "duct";
       m.segments.push({ id: s.id, st: s.st, name: sysName + " " + (s.shape === "round" ? "Ø" + Math.round(s.w * 1000) : Math.round(s.w * 1000) + "×" + Math.round(s.h * 1000)) + " " + s.id, sys: s.sys, Q: s.Q, v: s.v, R: s.R, shape: s.shape, w: s.w, h: s.h, Lfull: s.L,
-        p1: [s.inN.x + ux * tIn, s.inN.y + uy * tIn, s.z], p2: [s.inN.x + ux * (L - tOut), s.inN.y + uy * (L - tOut), s.z], kIn: s.inKey, kOut: s.outKey });
+        p1: [s.inN.x + ux * tIn, s.inN.y + uy * tIn, s.z], p2: [s.inN.x + ux * (L - tOut), s.inN.y + uy * (L - tOut), s.z], kIn: s.inKey, kOut: s.outKey, elev: s.elev });
     });
     pieces.forEach(function (p) { m.segments.push(p); });
 
@@ -190,7 +191,7 @@
   function fileNameFor(m) { return (String(m.projectName).replace(/ß/g, "ss").normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^_+|_+$/g, "") || "jarvis") + "-MEP.ifc"; }
 
   function build(opts) {
-    return import("./ifc/ifcExport.js?v=4").then(function (mod) {
+    return import("./ifc/ifcExport.js?v=5").then(function (mod) {
       var model = buildModel(opts);
       model.fileName = fileNameFor(model);
       var out = mod.buildIfc(model, {});
@@ -230,7 +231,7 @@
       + "<tr><td>Systems</td><td>ZUL, ABL (IfcDistributionSystem)</td></tr><tr><td>Storeys</td><td>" + m.storeys.length + " (IfcBuildingStorey)</td></tr></table>"
       + "<label style='display:flex;gap:6px;align-items:center;margin:6px 0'><input type='checkbox' id='ifcx-inl' checked> VAV, silencers and fire dampers</label>"
       + "<label style='display:flex;gap:6px;align-items:center;margin:6px 0'><input type='checkbox' id='ifcx-ahu' checked> AHU and fans (with duty point)</label>"
-      + "<p style='margin:8px 0 0;color:#5c6b7a;font-size:11px'>Simplified geometry (extrusions along the solved network). Flow (m³/s and m³/h), velocity and Δp/m are in the property set Jarvis_Ventilation. Load it next to the architecture IFC to federate.</p>"
+      + "<p style='margin:8px 0 0;color:#5c6b7a;font-size:11px'>Simplified geometry (extrusions along the solved network). Flow (m³/s and m³/h), velocity and Δp/m are in the property set Jarvis_Ventilation; duct elevations (axis, bottom UK, top OK, m from ±0.00) in Jarvis_Elevation. Load it next to the architecture IFC to federate.</p>"
       + "<div style='display:flex;gap:8px;margin-top:12px'><button type='button' id='ifcx-c' style='flex:1;padding:8px;border-radius:9px;border:1px solid #d5dbe3;background:#fff;font-weight:600;cursor:pointer'>Cancel</button><button type='button' id='ifcx-go' style='flex:1;padding:8px;border-radius:9px;border:1px solid #2f7de1;background:#2f7de1;color:#fff;font-weight:600;cursor:pointer'>Download .ifc</button></div></div>";
     document.body.appendChild(ov);
     var q = function (id) { return document.getElementById(id); };
