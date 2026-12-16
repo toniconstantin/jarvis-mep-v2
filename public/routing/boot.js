@@ -4,9 +4,10 @@ import { assignLayers, plenumOf, planCrossings, clashes3d, plenumClearance, insu
 import { breakNewLoops, loopSegments, dropRunFrom } from "./netLoopGuard.js?v=2";
 import { separateParallel } from "./sideBySide.js?v=2";
 import { parallelOverlaps, plantRoomsOf, plantExcludeOf } from "./layers.js?v=6";
+import { verticalPieces, applyToPaths, verticalSummary, verticalFindings, dzForBottom, syncStored, storedRecords, dzForPieceHeight, pointAlong, elbowZeta, elbowPlan } from "./vertical.js?v=4";
 import { voidCentre, zFromDz, dzFromZ, segElevation, storeyElevations, fmtLevel, elevationFindings, elevationSummary } from "./elevation.js?v=1";
 
-window.JarvisRoute = { plantRoomsOf, plantExcludeOf, laneApart, mergeDoubled, separateParallel, parallelOverlaps, routeTree, routeVariants, runSelfTest, crossCount, fromProject, DEFAULT_WEIGHTS, assignLayers, plenumOf, planCrossings, clashes3d, plenumClearance, insulMm, breakNewLoops, loopSegments, voidCentre, zFromDz, dzFromZ, segElevation, storeyElevations, fmtLevel, elevationFindings, elevationSummary };
+window.JarvisRoute = { plantRoomsOf, plantExcludeOf, laneApart, mergeDoubled, separateParallel, parallelOverlaps, routeTree, routeVariants, runSelfTest, crossCount, fromProject, DEFAULT_WEIGHTS, assignLayers, plenumOf, planCrossings, clashes3d, plenumClearance, insulMm, breakNewLoops, loopSegments, voidCentre, zFromDz, dzFromZ, segElevation, storeyElevations, fmtLevel, elevationFindings, elevationSummary, verticalPieces, syncStored, storedRecords, dzForPieceHeight, pointAlong, elbowZeta, elbowPlan, applyToPaths, verticalSummary, verticalFindings, dzForBottom };
 
 /* P42 — NET-LOOP guard: every router write (Route storey, Route rooms, Fix, Reroute) drops the new
    segments that would close a loop with the existing network, then prunes the dead-end stubs.

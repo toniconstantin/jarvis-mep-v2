@@ -196,7 +196,8 @@ export function buildIfc(model, opts = {}) {
     const h = f.height;
     const items = [solid(round ? circ(f.w) : rect(f.w, f.w2 || f.w), h, 0, style("sys-" + (f.sys || "x"), f.sys ? SYS[f.sys].rgb : GREY))];
     const e = product("IFCDUCTFITTING", "fit:" + f.key, f.name, null, place(storeyPl[st], pt(f.p[0], f.p[1], relZ(st, f.p[2] - h / 2)), dZ, dX), shapeOf(items), "." + f.type + ".", st, f.sys, f.id);
-    addPset(e, "Jarvis_Ventilation", elemFlowProps({ sys: f.sys, Q: f.Q, shape: f.shape, w: f.w, h: f.w2 || f.w, id: f.id, extra: { FittingType: f.type } }), "fit:" + f.key);
+    addPset(e, "Jarvis_Ventilation", elemFlowProps({ sys: f.sys, Q: f.Q, shape: f.shape, w: f.w, h: f.w2 || f.w, id: f.id, extra: { FittingType: f.type, BendAngle: f.angle != null ? String(f.angle) : "", Zeta: f.zeta != null ? String(f.zeta) : "", VerticalPiece: f.vert || "" } }), "fit:" + f.key);
+    if (f.vert) stats.verticalElbows = (stats.verticalElbows || 0) + 1;
     fitRef[f.key] = { ref: e, ports: [], sys: f.sys };
     stats.systems[f.sys] && stats.systems[f.sys].fittings++;
   }
@@ -248,6 +249,7 @@ export function buildIfc(model, opts = {}) {
     const e = product("IFCDUCTSEGMENT", "seg:" + s.id, s.name, null, pl, rep, ".RIGIDSEGMENT.", st, s.sys, s.id);
     addPset(e, "Jarvis_Ventilation", elemFlowProps({ sys: s.sys, Q: s.Q, v: s.v, R: s.R, shape: s.shape, w: s.w, h: s.h, id: s.id, lenFull: s.Lfull, extra: { Vertical: vertical ? "yes" : "" } }), "seg:" + s.id);
     // P45: absolute elevations (m from the building ±0.00, the IfcBuilding placement frame) for coordination
+    if (s.vert) addPset(e, "Jarvis_Vertical", [P.label("Kind", s.vert.kind), P.real("Elbows", s.vert.elbows), ...(s.vert.angle != null ? [P.real("ElbowAngle", s.vert.angle), P.real("ElbowZeta", s.vert.zeta)] : []), ...(s.vert.run ? [P.lenS("SlopeRun", Math.round(s.vert.run * 1000) / 1000)] : []), P.pres("PressureDrop", s.vert.dp), P.lenS("BottomElevation", s.vert.zLo), P.lenS("TopElevation", s.vert.zHi), P.label("Reference", "building +-0.00")], "seg:" + s.id);
     if (s.elev && !vertical) addPset(e, "Jarvis_Elevation", [P.lenS("AxisElevation", s.elev.axis), P.lenS("BottomElevation", s.elev.uk), P.lenS("TopElevation", s.elev.ok), P.lenS("BottomElevationInsulated", s.elev.ukIns), P.lenS("BottomElevationAboveFloor", s.elev.ukRel), P.label("Reference", "building +-0.00")], "seg:" + s.id);
     const q = add("IFCQUANTITYLENGTH('Length',$,$," + num(L) + ",$)");
     const q2 = add("IFCQUANTITYAREA('CrossSectionArea',$,$," + num(s.shape === "round" ? Math.PI * s.w * s.w / 4 : s.w * s.h) + ",$)");
@@ -266,24 +268,38 @@ export function buildIfc(model, opts = {}) {
     (endMap[sp.s.kIn] = endMap[sp.s.kIn] || []).push({ port: sp.pIn, seg: sp.s.id, role: "in", sys: sp.s.sys });
     (endMap[sp.s.kOut] = endMap[sp.s.kOut] || []).push({ port: sp.pOut, seg: sp.s.id, role: "out", sys: sp.s.sys });
   }
-  const newPortsFor = {};
+  const ownerPorts = new Map();   // element ref -> { key, ports } (one IfcRelNests per element)
+  const ownerOf = (key) => fitRef[key] || termRef[key] || (model.ahuOfKey[key] && ahuPorts[model.ahuOfKey[key]]) || null;
+  const portOn = (o, label, flow, sys, gkey, key) => {
+    const p = mkPort(o.ref, label, flow, sys, gkey);
+    const e = ownerPorts.get(o.ref) || { key, ports: [] };
+    e.ports.push(p); ownerPorts.set(o.ref, e);
+    return p;
+  };
   for (const key of Object.keys(endMap)) {
     const ends = endMap[key];
-    const owner_ = fitRef[key] || termRef[key] || (model.ahuOfKey[key] && ahuPorts[model.ahuOfKey[key]]);
+    const owner_ = ownerOf(key);
     if (owner_) {
-      const created = [];
       for (const e of ends) {
         // element port facing the duct end: duct "out" feeds the element's inlet (SINK); duct "in" is fed by the element's outlet (SOURCE)
-        const p = mkPort(owner_.ref, "To " + e.seg, e.role === "out" ? ".SINK." : ".SOURCE.", e.sys, "node:" + key + ":" + e.seg);
-        created.push(p);
+        const p = portOn(owner_, "To " + e.seg, e.role === "out" ? ".SINK." : ".SOURCE.", e.sys, "node:" + key + ":" + e.seg, key);
         connect(e.port, p, key + ":" + e.seg);
       }
-      nest(owner_.ref, created, "node:" + key);
     } else if (ends.length === 2) {
       const a = ends.find((x) => x.role === "out") || ends[0], b = ends.find((x) => x !== a);
       connect(a.port, b.port, key);
     }
   }
+  // P47: direct element-to-element connections (junction → elbow of a vertical piece, elbow → wall terminal)
+  for (const l of model.links || []) {
+    const oa = ownerOf(l.a), ob = ownerOf(l.b);
+    if (!oa || !ob) { stats.skipped.push("link " + l.a + "→" + l.b); continue; }
+    const pa = portOn(oa, "To " + l.b, ".SOURCE.", l.sys, "link:" + l.a + ">" + l.b + ":a", l.a);
+    const pb = portOn(ob, "To " + l.a, ".SINK.", l.sys, "link:" + l.a + ">" + l.b + ":b", l.b);
+    connect(pa, pb, "link:" + l.a + ">" + l.b);
+    stats.links = (stats.links || 0) + 1;
+  }
+  for (const [ref, e] of ownerPorts) nest(ref, e.ports, "node:" + e.key);
 
   // containment, systems
   for (const st of model.storeys) {
