@@ -2,7 +2,8 @@
  * P43 — ZUL and ABL never run on top of each other: where an ABL run lies on the same plan line as a
  * ZUL run (parallelOverlaps), the ABL run is moved sideways by (wZUL + wABL)/2 + gap (≈ 100 mm).
  * Free joints of the run move; a fixed end (terminal, riser, branch joint with a collinear duct of its
- * own, pinned joint) keeps its place and gets a short sideways jog piece instead. Pure, edits in place.
+ * own, pinned joint, end of a pinned duct) keeps its place and gets a short sideways jog piece instead.
+ * P50: a run that contains a pinned duct (I30) is never moved (PIN-SBS reports it). Pure, edits in place.
  * opts: { gapM = 0.1, passes = 3, addNode(x, y, like) -> id, addSeg(a, b, like) -> id }
  * Returns { moved: [segIds], jogs: [segIds], shiftedRuns, remaining }.
  */
@@ -34,7 +35,7 @@ export function mergeSharedTrunks(nodes, segs, sysOf) {
         const cos = (va[0] * vb[0] + va[1] * vb[1]) / (la * lb), crossD = Math.abs(va[0] * vb[1] - va[1] * vb[0]) / Math.max(la, lb);
         if (cos < 0.999 || crossD > 0.02) continue; // same direction, same line
         const [shortId, longId, far] = la <= lb ? [list[i], list[j], fa] : [list[j], list[i], fb];
-        if (!nodes[far] || nodes[far].kind !== "joint") continue;
+        if (!nodes[far] || nodes[far].kind !== "joint" || A.pinned || B.pinned) continue;
         hit = { longId, far, n }; break outer;
       }
     }
@@ -81,13 +82,14 @@ export function separateParallel(nodes, segs, sysOf, sizeOf, opts) {
         need = Math.max(need, want); dirVote += c0 - sc === 0 ? 0 : Math.sign(c0 - sc) * q.overlapM;
       }
       if (need <= 1e-4) continue;
+      if ([...run].some(k => segs[k] && segs[k].pinned)) continue;
       const dir = dirVote >= 0 ? 1 : -1, shift = +(dir * need).toFixed(3);
       const runNodes = new Set(); for (const k of run) { runNodes.add(segs[k].a); runNodes.add(segs[k].b); }
       const like = { ...segs[p.eta] }; delete like.id; delete like.a; delete like.b; delete like.dz;
       for (const n of runNodes) {
         const nd = nodes[n]; if (!nd) continue;
         const others = segsAt(n).filter(k => !run.has(k));
-        const free = nd.kind === "joint" && !nd.pinned && others.every(k => axisOf(k) && axisOf(k) !== ax);
+        const free = nd.kind === "joint" && !nd.pinned && !others.some(k => segs[k].pinned) && others.every(k => axisOf(k) && axisOf(k) !== ax);
         if (free) { if (hz) nd.y = +(nd.y + shift).toFixed(3); else nd.x = +(nd.x + shift).toFixed(3); continue; }
         const nn = addNode(hz ? nd.x : +(nd.x + shift).toFixed(3), hz ? +(nd.y + shift).toFixed(3) : nd.y, { sys: nd.sys, gewerk: nd.gewerk, routeId: nd.routeId });
         for (const k of run) { if (segs[k].a === n) segs[k].a = nn; if (segs[k].b === n) segs[k].b = nn; }

@@ -401,6 +401,7 @@
       w: side.w, h: side.h,
       shape: side.shape || "rect",
       origin: "jarvis",
+      autoSize: 1,
     };
     if (side.shape === "round") S[id].dMm = Math.round((side.d || side.w) * 1000);
     else {
@@ -838,7 +839,7 @@
     return sizedPreview(q, duty);
   }
   function sizeLocked(s) {
-    return !!(s && (s.sizeLock || s.locked || s.manual));
+    return !!(s && (s.sizeLock || s.locked || s.pinned || s.manual));
   }
   function hasSize(s) {
     return !!(s && (s.wMm || s.hMm || s.dMm || s.w || s.h));
@@ -927,6 +928,7 @@
           s.dMm = side.dMm;
           delete s.wMm;
           delete s.hMm;
+          s.autoSize = 1;
           return true;
         }
         if (s.shape !== "round" && s.wMm === side.wMm && s.hMm === side.hMm) return false;
@@ -937,6 +939,7 @@
         s.wMm = side.wMm;
         s.hMm = side.hMm;
         s.duty = s.duty || "dist";
+        s.autoSize = 1;
         return true;
       };
       const consider = (id, mode) => {
@@ -974,6 +977,7 @@
         s.wMm = job.wMm;
         s.hMm = job.hMm;
         s.duty = s.duty || "dist";
+        s.autoSize = 1;
       }
     };
     if (window.__kcCommit) window.__kcCommit(apply);
@@ -1599,8 +1603,53 @@
     }
     return { stores, segs, next };
   }
+  /* P51 — sizes the app wrote itself (autoSize, or any stored size that is not size-locked, pinned, manual or flex)
+     follow the velocity limit: when the project max velocity / pressure gradient or a library velocity changes,
+     they are sized again. Engineer sizes (sizeLock), pinned and flex ducts stay. Rough, like the rest. */
+  let limitSig = null;
+  function limitsNow() {
+    const pr = project(), st = (pr && pr.settings) || {};
+    let vel = "";
+    try { if (window.__kcVelFor) vel = ["main", "dist", "branch"].map((k) => window.__kcVelFor(k)).join(","); } catch { vel = ""; }
+    return [st.vmax, st.rmax, st.maxW, vel].join("|");
+  }
+  function isAutoSize(s) {
+    if (!s || s.flex || sizeLocked(s)) return false;
+    return !!(s.autoSize || s.wMm || s.hMm || s.dMm);
+  }
+  let limitProj = null;
+  function resizeAutoOnLimits() {
+    const sig = limitsNow();
+    const p = project();
+    if (!p || !p.storeys) return false;
+    // a loaded / new project starts from its own limits (no resize on load)
+    if (limitSig === null || limitProj !== p.storeys) { limitSig = sig; limitProj = p.storeys; return false; }
+    if (sig === limitSig) return false;
+    limitSig = sig;
+    let n = 0;
+    for (const st in p.storeys) {
+      const b = p.storeys[st];
+      if (!b || !b.segs || !b.nodes) continue;
+      for (const id in b.segs) {
+        const s = b.segs[id];
+        if (!isAutoSize(s)) continue;
+        const a = b.nodes[s.a], bn = b.nodes[s.b];
+        if (!a || !bn || a.kind === "terminal" || bn.kind === "terminal") continue;
+        const side = wantSize(st, s);
+        if (!side) continue;
+        if (side.shape === "round") { if (s.shape === "round" && s.dMm === side.dMm) continue; s.shape = "round"; s.dMm = side.dMm; delete s.wMm; delete s.hMm; }
+        else { if (s.shape !== "round" && s.wMm === side.wMm && s.hMm === side.hMm) continue; s.shape = "rect"; s.wMm = side.wMm; s.hMm = side.hMm; delete s.dMm; }
+        s.w = side.w; s.h = side.h; s.autoSize = 1; n++;
+      }
+    }
+    (window.__jmAutoResizeLog || (window.__jmAutoResizeLog = [])).push({ at: Date.now(), sig, resized: n });
+    return n > 0;
+  }
+  window.__jmResizeAutoOnLimits = resizeAutoOnLimits;
+  window.__jmIsAutoSize = isAutoSize;
   function settle() {
     if (window.__skipSettle) { geoSnap = takeSnap(); settleN = 0; return; }
+    try { if (resizeAutoOnLimits()) { geoSnap = takeSnap(); redraw(); return; } } catch (e) { console.warn("auto sizes", e); }
     if (window.__kcMoving && window.__kcMoving()) return;
     if (settleN > 3) { settleN = 0; return; }
     const diff = editedSinceSnap();

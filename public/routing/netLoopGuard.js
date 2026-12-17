@@ -76,7 +76,8 @@ export function loopSegments(nodes, segs) {
 /**
  * P42 — re-route replaces the zone's old run. Removes the network hanging off riser node rid
  * (all ducts of its connected component, without walking into another riser or source) and the
- * free joints of that run. Terminals, risers, sources and pinned joints stay. Edits in place.
+ * free joints of that run. Terminals, risers, sources and pinned joints stay; P50: pinned ducts (I30)
+ * and their end nodes stay too (the app refuses such a zone before it gets here). Edits in place.
  * Returns { segs, nodes } (counts).
  */
 export function dropRunFrom(nodes, segs, rid) {
@@ -96,7 +97,9 @@ export function dropRunFrom(nodes, segs, rid) {
     }
   }
   let n = 0;
-  for (const sid of hit) delete segs[sid];
-  for (const nid of seenN) { const x = nodes[nid]; if (x && x.kind === "joint" && !x.pinned && nid !== rid) { delete nodes[nid]; n++; } }
-  return { segs: hit.size, nodes: n };
+  const keepN = new Set();
+  let gone = 0;
+  for (const sid of hit) { const s = segs[sid]; if (s && s.pinned) { keepN.add(s.a); keepN.add(s.b); continue; } delete segs[sid]; gone++; }
+  for (const nid of seenN) { const x = nodes[nid]; if (x && x.kind === "joint" && !x.pinned && !keepN.has(nid) && nid !== rid) { delete nodes[nid]; n++; } }
+  return { segs: gone, nodes: n };
 }

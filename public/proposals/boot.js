@@ -6,7 +6,8 @@
    Accept = the app's own accept path (one Ctrl+Z step). Reject asks for an optional note (Corrections log).
    "Later" parks a live Jarvis preview as ops on its base; a parked or ghost proposal whose base changed
    turns stale: Accept is blocked, Recompute re-runs it on the current model. */
-import { ProposalStore, createProposal, diffOps, scopeOf, scopeHash, summarizeOps, hashState, planFromOps, partialOps, confidenceOf, declineInPlan, exportProposals, importProposals, maxSeq } from "./core.js?v=4";
+import { ProposalStore, createProposal, diffOps, scopeOf, scopeHash, summarizeOps, hashState, planFromOps, partialOps, confidenceOf, declineInPlan, exportProposals, importProposals, maxSeq } from "./core.js?v=5";
+import { pinnedInRunFrom } from "../pins/core.js?v=1";
 
 const store = new ProposalStore();
 const byObj = new WeakMap();           // preview object (fe / rtState / prState) -> proposal id
@@ -160,7 +161,10 @@ function feBase(f) { if (!f._jmBase || f._jmBaseSrc !== f.before) { f._jmBase = 
 function planFe(f) {
   if (!f || typeof f.before !== "string") return { changes: [], kept: [], refused: [], none: true };
   const base = feBase(f), ops = modelOps(base, JSON.parse(g("mn")()));
-  return planFromOps(base, ops, { scope: scopeFor(ops) });
+  const plan = planFromOps(base, ops, { scope: scopeFor(ops) });
+  // P50: what the preview tried to do to a pinned duct was put back by the pin guard → refused, with the reason
+  for (const k of f._pinKept || []) plan.refused.push({ key: "pin/" + k.st + "/" + k.id, label: "pinned duct " + k.id + " (" + k.st + ")", by: "jarvis", type: "pinned", reason: "pinned by the engineer – kept as it is (" + k.what.join(", ") + " refused)" });
+  return plan;
 }
 /** Route storey dialog: "Accept" on one zone card writes that run and removes the job from the same
     preview. Record those runs as accepted on the proposal, keep the proposal open for the rest and
@@ -217,6 +221,13 @@ function planRt(r) {
   if (r.kind === "storey") {
     (r.jobs || []).forEach((j, idx) => {
       const name = jobName(j, idx), key = jobKey(j, idx), v = j.variants && j.variants[j.i || 0];
+      // P51: a zone with pinned ducts is re-routed around / onto them; it is refused only when the router found no
+      // valid connection to the pinned run (or the router ran without them)
+      const pinAll = j.riser && j.riser.nodeId ? pinnedInRunFrom(((model().storeys || {})[st]) || {}, j.riser.nodeId) : [];
+      const fx = v && v.result && v.result.fixed;
+      const pinFail = j.pinSkip && j.pinSkip.length ? (j.pinWhy || "no valid connection to the pinned run") : (pinAll.length && v && !j.err ? (!fx ? "the router ran without the pinned run" : (fx.fail && fx.fail.length ? fx.fail[0].why : null)) : null);
+      const pn = j.pinSkip && j.pinSkip.length ? j.pinSkip : pinAll;
+      if (pinFail) { refused.push({ key, label: name, by: "jarvis", type: "pinned", reason: pn.length + " pinned duct(s) in this zone (" + pn.slice(0, 4).join(", ") + (pn.length > 4 ? ", …" : "") + ") – " + pinFail + "; the zone keeps its run as it is" }); return; }
       if (!v || j.err) {
         let why = j.err || "no route";
         try { if (has("rsFailWhy")) why = g("rsFailWhy")(j, j.err || "no route"); } catch (e) { console.warn("proposal plan: route failure text", e); }
@@ -225,7 +236,8 @@ function planRt(r) {
       }
       const m = v.metrics || {};
       if (m.dpNote) dpNotes++;
-      changes.push({ key, kind: "add", label: name + " run on " + st, detail: metricText(m, (j.rooms || []).length ? j.rooms.length + " room(s)" : null) + " · replaces the zone's old run" });
+      changes.push({ key, kind: "add", label: name + " run on " + st, detail: metricText(m, (j.rooms || []).length ? j.rooms.length + " room(s)" : null) + " · replaces the zone's old run" + (pn.length ? " · keeps " + pn.length + " pinned duct(s) and connects to them" : "") });
+      if (pn.length) kept.push({ key: key + "/pins", label: name + ": " + pn.length + " pinned duct(s) stay exactly as they are", detail: pn.slice(0, 6).join(", ") + (pn.length > 6 ? ", …" : "") });
       const u = unreachOf(v);
       if (u.n) refused.push({ key: key + "/unreach", label: name, by: "jarvis", type: "unreachable", count: u.n, reason: u.n + " room(s) not reached" + (u.list.length ? ": " + u.list.join(", ") : "") });
     });

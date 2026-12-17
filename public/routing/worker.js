@@ -1,4 +1,4 @@
-import { routeVariants } from "./routeCore.js?v=10";
+import { routeVariants } from "./routeCore.js?v=11";
 
 self.onmessage = (ev) => {
   try {
@@ -18,7 +18,8 @@ self.onmessage = (ev) => {
         trunkSegs: v.result.trunkSegs || 0,
         linked: v.result.linked !== false,
         occupancyFallback: v.result.occupancyFallback || [],
-        sideBySide: v.result.sideBySide || null
+        sideBySide: v.result.sideBySide || null,
+        fixed: v.result.fixed || null
       },
       source: v.source || null
     }));

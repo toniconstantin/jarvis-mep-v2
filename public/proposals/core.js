@@ -265,10 +265,10 @@ export function planFromOps(base, ops, opts) {
     if (sp[0] !== "storeys" || sp.length !== 2) continue;
     const st = getPath(base, sp) || {};
     const segs = Object.keys(st.segs || {}), nodes = Object.keys(st.nodes || {});
-    const lock = segs.filter(id => { const s = st.segs[id]; return s && (s.sizeLock || s.locked) && !touched.has(sc + "/segs/" + id); });
+    const lock = segs.filter(id => { const s = st.segs[id]; return s && (s.sizeLock || s.locked || s.pinned) && !touched.has(sc + "/segs/" + id); });
     const segKept = segs.filter(id => !touched.has(sc + "/segs/" + id)).length, nodeKept = nodes.filter(id => !touched.has(sc + "/nodes/" + id)).length;
     if (segKept || nodeKept) kept.push({ key: sc + "/~rest", label: sp[1] + ": " + segKept + " duct(s), " + nodeKept + " node(s) unchanged" });
-    if (lock.length) kept.push({ key: sc + "/~locked", label: sp[1] + ": " + lock.length + " locked duct(s) kept as they are", detail: lock.slice(0, 6).join(", ") });
+    if (lock.length) kept.push({ key: sc + "/~locked", label: sp[1] + ": " + lock.length + " locked / pinned duct(s) kept as they are", detail: lock.slice(0, 6).join(", ") });
   }
   return { changes, kept, refused: (o.refused || []).slice() };
 }
