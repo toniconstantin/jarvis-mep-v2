@@ -84,22 +84,34 @@ window.jmPinProps = function (t) {
   ];
 };
 
-/* ---------- plan / 3D: violet outline + "PIN" tag on pinned pieces (called from Mu for each drawn piece) ---------- */
+/* ---------- plan / 3D: discreet violet outline (thin rim around the duct) + small pin marker (called from Mu) ----------
+   P51: the old 1.22× transparent halo covered the whole duct like a wide band. Now: a back-face shell 60 mm wider on
+   each side (only its rim shows around the duct, the duct itself keeps its system colour), dark violet edges on the
+   duct, and a small round pin marker at the middle of longer pieces. */
+const PIN_RIM_M = 0.06;
 window.jmPinDeco = function (group, mesh, id) {
-  const e = new yn(new Yn(mesh.geometry), new qt({ color: 0x7c3aed }));
-  e.position.copy(mesh.position); e.rotation.copy(mesh.rotation); e.scale.copy(mesh.scale).multiplyScalar(1.12);
+  const g = mesh.geometry;
+  try { if (!g.boundingBox) g.computeBoundingBox(); } catch { /* no box */ }
+  const bb = g.boundingBox, sc = mesh.scale;
+  const dims = bb ? [(bb.max.x - bb.min.x) * Math.abs(sc.x), (bb.max.y - bb.min.y) * Math.abs(sc.y), (bb.max.z - bb.min.z) * Math.abs(sc.z)] : [1, 0.3, 0.3];
+  const longAx = dims.indexOf(Math.max.apply(null, dims));
+  const f = dims.map((d, i) => (i === longAx ? (d + PIN_RIM_M) / Math.max(d, 1e-3) : (d + 2 * PIN_RIM_M) / Math.max(d, 1e-3)));
+  const rimMat = new cn({ color: 0x7c3aed, transparent: true, opacity: 0.9, depthWrite: false });
+  rimMat.side = 1; // BackSide: only the rim around the duct is visible
+  const rim = new Je(g, rimMat);
+  rim.position.copy(mesh.position); rim.rotation.copy(mesh.rotation); rim.scale.set(sc.x * f[0], sc.y * f[1], sc.z * f[2]);
+  rim.renderOrder = 5; rim.raycast = () => {}; rim.userData = { kind: "pinRim", id }; group.add(rim);
+  const e = new yn(new Yn(g), new qt({ color: 0x5b21b6 }));
+  e.position.copy(mesh.position); e.rotation.copy(mesh.rotation); e.scale.copy(sc).multiplyScalar(1.01);
   e.renderOrder = 8; e.raycast = () => {}; group.add(e);
-  const halo = new Je(mesh.geometry, new cn({ color: 0x7c3aed, transparent: true, opacity: 0.32, depthWrite: false }));
-  halo.position.copy(mesh.position); halo.rotation.copy(mesh.rotation); halo.scale.copy(mesh.scale).multiplyScalar(1.22);
-  halo.renderOrder = 6; halo.raycast = () => {}; group.add(halo);
   const s = Q().segs[id], a = s && Q().nodes[s.a], b = s && Q().nodes[s.b];
-  if (!a || !b || Math.hypot(b.x - a.x, b.y - a.y) < 1.2) return;
-  const lb = Zn('<span class="jmpin" title="Pinned duct ' + id + '"><span class="vslock"></span> PIN</span>');
-  lb.position.copy(mesh.position); lb.position.y += 0.35; group.add(lb);
+  if (!a || !b || Math.hypot(b.x - a.x, b.y - a.y) < 0.9) return;
+  const lb = Zn('<span class="jmpin" title="Pinned duct ' + id + ' (I30)"></span>');
+  lb.position.copy(mesh.position); lb.position.y += 0.3; lb.element.classList.add("jmpinw"); group.add(lb);
 };
 if (!document.getElementById("jmpin-css")) {
   const s = document.createElement("style"); s.id = "jmpin-css";
-  s.textContent = ".jmpin{display:inline-flex;align-items:center;gap:3px;background:#ede9fe;color:#5b21b6;border:1px solid #7c3aed;border-radius:6px;padding:1px 5px 1px 4px;font:700 9px system-ui,sans-serif;white-space:nowrap}.jmpin .vslock{border-color:#5b21b6;margin-top:3px}.jmpin .vslock:before{border-color:#5b21b6}";
+  s.textContent = ".lbl.jmpinw{background:none;border:0;box-shadow:none;padding:0;z-index:20;margin-top:-24px}.jmpin{position:relative;display:block;width:15px;height:15px;background:#7c3aed;border:2px solid #fff;border-radius:50% 50% 50% 0;transform:rotate(-45deg);box-shadow:0 1px 2px rgba(0,0,0,.35);pointer-events:none}.jmpin:after{content:'';position:absolute;left:4px;top:4px;width:5px;height:5px;border-radius:50%;background:#fff}";
   document.head.appendChild(s);
 }
 

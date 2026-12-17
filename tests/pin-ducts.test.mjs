@@ -149,7 +149,9 @@ test("app wiring: guard in Be, pinned = size-locked, refusals, panel, plan marke
   assert.match(rt, /s\.pinned&&s\.pinDz!=null\?\+s\.pinDz-sh/);
   assert.match(rt, /jmPinLayers\(st,U,raw,res,sh,plen\)/);
   assert.match(read("public/js/11-app-terminals-ahu-fns.js"), /jmPinProps\(t\)/);
-  assert.match(read("public/routing/boot.js"), /pinnedInRunFrom\(gv\("Q"\)\(\), rid\)/);
+  const rb = read("public/routing/boot.js");
+  assert.match(rb, /pinnedRouteInput\(N, rid/, "Route storey gives the router the zone's pinned run (P51)");
+  assert.match(rb, /if \(pinRefuse\(job\)\) return null;/, "a zone is refused only when no connection to its pins is possible");
   assert.match(read("public/proposals/boot.js"), /type: "pinned"/);
   const jt = read("public/jarvis-tools.js");
   assert.match(jt, /pin_ducts: \{/); assert.match(jt, /get_pinned: \{/); assert.match(jt, /Pinned ducts \(I30, get_pinned\)/);

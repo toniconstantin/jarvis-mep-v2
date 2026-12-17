@@ -1,9 +1,9 @@
-import { routeTree, routeVariants, runSelfTest, crossCount, DEFAULT_WEIGHTS, laneApart, mergeDoubled } from "./routeCore.js?v=10";
+import { routeTree, routeVariants, runSelfTest, crossCount, DEFAULT_WEIGHTS, laneApart, mergeDoubled } from "./routeCore.js?v=11";
 import { fromProject } from "./fromProject.js";
 import { assignLayers, plenumOf, planCrossings, clashes3d, plenumClearance, insulMm } from "./layers.js?v=6";
 import { breakNewLoops, loopSegments, dropRunFrom } from "./netLoopGuard.js?v=3";
 import { separateParallel } from "./sideBySide.js?v=3";
-import { pinnedInRunFrom } from "../pins/core.js?v=1";
+import { pinnedRouteInput, pinnedConnected } from "./pinnedRoute.js?v=1";
 import { parallelOverlaps, plantRoomsOf, plantExcludeOf } from "./layers.js?v=6";
 import { verticalPieces, applyToPaths, verticalSummary, verticalFindings, dzForBottom, syncStored, storedRecords, dzForPieceHeight, pointAlong, elbowZeta, elbowPlan } from "./vertical.js?v=4";
 import { voidCentre, zFromDz, dzFromZ, segElevation, storeyElevations, fmtLevel, elevationFindings, elevationSummary } from "./elevation.js?v=1";
@@ -102,12 +102,50 @@ window.jmPlantOf = function (st, raw) {
     return plantExcludeOf(raw, rooms, src);
   } catch (e) { return null; }
 };
+/* P51 — Route storey keeps pinned ducts (I30): the zone is re-routed around / onto its pinned run. The router gets
+   the pinned pieces as fixed segments (no running along, no crossing, new branches connect at their end nodes);
+   rsWrite connects new pieces to the real pinned end nodes. A zone is refused only when the router finds no valid
+   connection to its pinned run (reason in the proposal plan). */
+function installPinnedCoop() {
+  const o = gv("jmCoop");
+  if (typeof o !== "function") return false;
+  if (o.__jmPin) return true;
+  const w = function (input, jobs, job) {
+    const r = o.apply(this, arguments);
+    try {
+      const N = gv("Q")(), U = (gv("Us") || {})[gv("G")], rid = job && job.riser && job.riser.nodeId;
+      const p = rid ? pinnedRouteInput(N, rid, id => { const u = U && U.segs && U.segs[id]; return u && u.w > 0 ? +u.w : 0; }) : null;
+      delete job.pinSkip; delete job.pinWhy;
+      if (p && p.fixedSegs.length) { input.fixedSegs = p.fixedSegs; job.pinIds = p.ids; job.pinAnchors = p.anchors; }
+      else { delete job.pinIds; delete job.pinAnchors; }
+    } catch (e) { console.warn("pins: route input", e); }
+    return r;
+  };
+  w.__jmPin = true; setGlobal("jmCoop", w);
+  return true;
+}
+function pinRefuse(job) {
+  if (!job || !job.pinIds || !job.pinIds.length) return false;
+  const v = job.variants && job.variants[job.i || 0], fx = v && v.result && v.result.fixed;
+  const why = !fx ? "the router could not take the pinned run into account" : (fx.fail && fx.fail.length ? fx.fail[0].why : null);
+  if (!why) return false;
+  job.pinSkip = job.pinIds.slice(); job.pinWhy = why;
+  (window.__jmPinSkipLog || (window.__jmPinSkipLog = [])).push({ storey: gv("G"), zone: job.zone && job.zone.id, sys: job.sys || null, pinned: job.pinIds.slice(0, 20), why });
+  console.info("pins: zone " + ((job.zone && job.zone.id) || "") + " keeps its run: " + why);
+  return true;
+}
+function pinCheck(job) {
+  if (!job || !job.pinIds || !job.pinIds.length) return;
+  const rid = job.riser && job.riser.nodeId, res = pinnedConnected(gv("Q")(), rid, job.pinIds);
+  (window.__jmPinRouteLog || (window.__jmPinRouteLog = [])).push({ storey: gv("G"), zone: job.zone && job.zone.id, sys: job.sys || null, pinned: job.pinIds.length, connected: res.connected, loose: res.loose });
+  if (res.loose.length) console.warn("pins: pinned duct(s) not connected to the riser after re-route", res.loose);
+}
 function snap() { const N = Q(); return { s: new Set(Object.keys(N.segs)), n: new Set(Object.keys(N.nodes)) }; }
 function installLoopGuard() {
   if (typeof gv("rsWrite") !== "function" || typeof gv("Q") !== "function") return false;
   const ow = gv("rsWrite");
   if (!ow.__jmLoop) {
-    const w = function (job) { try { const rid = job && job.riser && job.riser.nodeId, pn = rid ? pinnedInRunFrom(gv("Q")(), rid) : []; if (pn.length) { job.pinSkip = pn; (window.__jmPinSkipLog || (window.__jmPinSkipLog = [])).push({ storey: gv("G"), zone: job.zone && job.zone.id, sys: job.sys || null, pinned: pn.slice(0, 20) }); console.info("pins: zone " + ((job.zone && job.zone.id) || rid) + " keeps its run, " + pn.length + " pinned duct(s)"); return null; } } catch (e) { console.warn("pins", e); } try { logOcc(job); } catch (e) {} try { dropOldRun(job); } catch (e) { console.warn("replace run", e); } const s0 = snap(); const r = ow.apply(this, arguments); guardAfter(s0); try { sideBySide(); } catch (e) { console.warn("side by side", e); } return r; };
+    const w = function (job) { if (pinRefuse(job)) return null; try { logOcc(job); } catch (e) { console.warn("occ log", e); } try { dropOldRun(job); } catch (e) { console.warn("replace run", e); } const s0 = snap(); const r = ow.apply(this, arguments); guardAfter(s0); try { sideBySide(); } catch (e) { console.warn("side by side", e); } try { pinCheck(job); } catch (e) { console.warn("pins", e); } return r; };
     w.__jmLoop = true; setGlobal("rsWrite", w);
   }
   for (const name of ["rtAccept", "rrFixAccept", "rrReAccept"]) {
@@ -168,8 +206,8 @@ function installPlenumView() {
   return true;
 }
 (function start() {
-  let a = installLoopGuard(), b = installPlenumView(), c = installOccFindings();
-  if (a && b && c) return;
+  let a = installLoopGuard(), b = installPlenumView(), c = installOccFindings(), d = installPinnedCoop();
+  if (a && b && c && d) return;
   let n = 0;
-  const iv = setInterval(() => { a = a || installLoopGuard(); b = b || installPlenumView(); c = c || installOccFindings(); if ((a && b && c) || ++n > 80) clearInterval(iv); }, 500);
+  const iv = setInterval(() => { a = a || installLoopGuard(); b = b || installPlenumView(); c = c || installOccFindings(); d = d || installPinnedCoop(); if ((a && b && c && d) || ++n > 80) clearInterval(iv); }, 500);
 })();

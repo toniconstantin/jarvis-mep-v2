@@ -264,7 +264,12 @@ function buildGrid(input, weights) {
   const occ = new Uint16Array(N);
   let nOcc = 0;
   const occClear = input.occClearM != null ? +input.occClearM : 0.1;
-  for (const s of (input.avoidSegs || []).concat(input.occupiedSegs || [])) {
+  // P51: pinned ducts of the run (input.fixedSegs) are occupied too: nothing may run along / stack on them
+  const nFixedFrom = (input.avoidSegs || []).length + (input.occupiedSegs || []).length;
+  let segNo = -1;
+  for (const s of (input.avoidSegs || []).concat(input.occupiedSegs || [], input.fixedSegs || [])) {
+    segNo++;
+    const isFixed = segNo >= nFixedFrom;
     const a = asPt(s && s.a), b = asPt(s && s.b);
     if (!a || !b) continue;
     const dx = b[0] - a[0], dy = b[1] - a[1], len = hypot(dx, dy);
@@ -276,12 +281,15 @@ function buildGrid(input, weights) {
     const nA = Math.max(1, Math.ceil(len / (CELL * 0.5))), nB = Math.max(1, Math.ceil(bandM / (CELL * 0.5)));
     for (let i = 0; i <= nA; i++) for (let j = -nB; j <= nB; j++) {
       const t = i / nA, o = (j / nB) * bandM;
+      // P51: a pinned duct is closed in every direction (no running along it, no crossing it at the same level),
+      // except the last 0.16 m at each end node, where new pieces connect
+      if (isFixed && (t * len < 0.16 || t * len > len - 0.16)) continue;
       const x = a[0] + dx * t + nx * o, y = a[1] + dy * t + ny * o;
       const ix = Math.floor((x - minX) / CELL), iy = Math.floor((y - minY) / CELL);
       if (!inb(ix, iy)) continue;
       const id = idx(ix, iy);
       if (!occ[id]) nOcc++;
-      occ[id] |= bit;
+      occ[id] |= isFixed ? 0xfff : bit;
     }
   }
   const bucket = new Map();
@@ -808,7 +816,7 @@ function weldGraph(segments) {
   return out;
 }
 
-function graphParts(segments, source) {
+function graphParts(segments, source, extra) {
   const kk = p => (+p[0]).toFixed(2) + "," + (+p[1]).toFixed(2);
   const parent = new Map();
   function find(a) { if (parent.get(a) !== a) parent.set(a, find(parent.get(a))); return parent.get(a); }
@@ -823,17 +831,111 @@ function graphParts(segments, source) {
     }
     uni(kk(s.a), kk(s.b));
   }
+  const own = new Set(parent.keys());
+  // P51: pinned ducts (extra) connect what they touch but are not returned
+  for (const s of extra || []) {
+    for (const p of [s.a, s.b]) { const k = kk(p); if (!parent.has(k)) parent.set(k, k); const d = hypot(p[0] - source.x, p[1] - source.y); if (d < bd) { bd = d; sn = k; } }
+    uni(kk(s.a), kk(s.b));
+  }
   const root = sn ? find(sn) : null;
   const keep = segments.filter(s => root && find(kk(s.a)) === root);
   let parts = 0;
   const seen = new Set();
-  for (const k of parent.keys()) {
+  for (const k of own) {
     const r = find(k);
     if (seen.has(r)) continue;
     seen.add(r);
     parts++;
   }
   return { keep, parts, root, srcDist: bd };
+}
+
+/** P51: pinned ducts of the run (input.fixedSegs [{ id, a, b, w }]) grouped into connected runs with their end nodes. */
+function fixedRuns(input) {
+  const kk = p => (+p[0]).toFixed(2) + "," + (+p[1]).toFixed(2);
+  const segs = [];
+  for (const s of input.fixedSegs || []) { const a = asPt(s && s.a), b = asPt(s && s.b); if (a && b && hypot(b[0] - a[0], b[1] - a[1]) > 0.01) segs.push({ id: s.id || null, a, b, w: +s.w || 0 }); }
+  const parent = new Map();
+  const find = k => { while (parent.get(k) !== k) { parent.set(k, parent.get(parent.get(k))); k = parent.get(k); } return k; };
+  for (const s of segs) for (const p of [s.a, s.b]) if (!parent.has(kk(p))) parent.set(kk(p), kk(p));
+  for (const s of segs) { const x = find(kk(s.a)), y = find(kk(s.b)); if (x !== y) parent.set(y, x); }
+  const byRoot = new Map(), comps = [];
+  for (const s of segs) {
+    const r = find(kk(s.a));
+    if (!byRoot.has(r)) { byRoot.set(r, comps.length); comps.push({ ids: [], anchors: [], keys: new Set(), failed: false }); }
+    const ci = byRoot.get(r), c = comps[ci];
+    s.comp = ci;
+    if (s.id) c.ids.push(s.id);
+    for (const p of [s.a, s.b]) if (!c.keys.has(kk(p))) { c.keys.add(kk(p)); c.anchors.push(p.slice()); }
+  }
+  return { segs, comps };
+}
+/** P51: new pieces that end next to a pinned end node (≤ 0.25 m) end exactly on it, so they connect there. */
+/** P51: the trunk polyline goes through a pinned run lying along it (both ends ≤ 1 m from the line): the points in
+ *  between are replaced by the run's two ends, and that pair is a jump (index i → i+1) the trunk does not route. */
+function trunkThroughFixed(pts, fixed) {
+  const jumps = new Set();
+  if (!fixed || !fixed.comps.length) return jumps;
+  for (const comp of fixed.comps) {
+    const deg = new Map(), kk = p => (+p[0]).toFixed(2) + "," + (+p[1]).toFixed(2);
+    for (const s of fixed.segs) if (fixed.comps[s.comp] === comp) for (const p of [s.a, s.b]) deg.set(kk(p), (deg.get(kk(p)) || 0) + 1);
+    const ends = comp.anchors.filter(p => deg.get(kk(p)) === 1);
+    if (ends.length !== 2) continue;
+    const proj = p => {
+      let best = null, acc = 0;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const q = projectPoint(p[0], p[1], pts[i], pts[i + 1]), L = hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
+        const d = hypot(p[0] - q[0], p[1] - q[1]);
+        if (!best || d < best.d) best = { d, s: acc + hypot(q[0] - pts[i][0], q[1] - pts[i][1]) };
+        acc += L;
+      }
+      return best;
+    };
+    const pa = proj(ends[0]), pb = proj(ends[1]);
+    if (!pa || !pb || pa.d > 1 || pb.d > 1 || Math.abs(pa.s - pb.s) < 0.5) continue;
+    const [e0, e1, s0, s1] = pa.s <= pb.s ? [ends[0], ends[1], pa.s, pb.s] : [ends[1], ends[0], pb.s, pa.s];
+    const keep = [], cum = [0];
+    for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    let at = -1;
+    for (let i = 0; i < pts.length; i++) {
+      if (cum[i] > s0 && cum[i] < s1) continue;
+      if (at < 0 && cum[i] >= s1) { at = keep.length; keep.push(e0.slice(), e1.slice()); }
+      keep.push(pts[i]);
+    }
+    if (at < 0) { at = keep.length; keep.push(e0.slice(), e1.slice()); }
+    // shift existing jumps that sit after the insert point
+    const old = [...jumps]; jumps.clear();
+    pts.length = 0; for (const p of keep) pts.push(p);
+    for (const j of old) jumps.add(j); // earlier comps: indices recomputed below by position
+    jumps.add(at);
+  }
+  // recompute jump indices by matching consecutive anchor pairs (robust to the re-indexing above)
+  const out = new Set();
+  for (let i = 0; i < pts.length - 1; i++) for (const comp of fixed.comps) {
+    const has = p => comp.anchors.some(q => hypot(q[0] - p[0], q[1] - p[1]) < 1e-6);
+    if (has(pts[i]) && has(pts[i + 1])) out.add(i);
+  }
+  return out;
+}
+function snapAnchors(segs, anchors, tol) {
+  if (!anchors || !anchors.length) return;
+  for (const s of segs) for (const k of ["a", "b"]) {
+    const p = s[k];
+    let best = null, bd = tol || 0.3;
+    for (const q of anchors) { const d = hypot(p[0] - q[0], p[1] - q[1]); if (d < bd) { bd = d; best = q; } }
+    if (best) s[k] = [best[0], best[1]];
+  }
+}
+/** P51: a pinned end node is one goal cell (not 3×3: a branch must not stop inside the pinned duct). */
+function anchorCell(g, p, tree) {
+  const c = g.cellAt(p[0], p[1]);
+  if (!c) return;
+  if (freeCell(g, c[0], c[1])) tree.add(c[1] * g.W + c[0]);
+  else { const f = nearestFree(g, p[0], p[1], 0.4); if (f) tree.add(f.iy * g.W + f.ix); else rasterPoint(g, p[0], p[1], tree); }
+}
+function onSeg(p, f) {
+  const q = projectPoint(p[0], p[1], f.a, f.b);
+  return hypot(p[0] - q[0], p[1] - q[1]) < 0.06;
 }
 
 function componentMap(segments) {
@@ -852,10 +954,11 @@ function componentMap(segments) {
   return { find, pts, kk };
 }
 
-function reattachLoose(g, segments, weights, source, blocked) {
+function reattachLoose(g, segments, weights, source, blocked, extra, anchors) {
   for (let pass = 0; pass < 4; pass++) {
     const noded = weldGraph(segments);
-    const parted = graphParts(noded, source);
+    snapAnchors(noded, anchors || []);
+    const parted = graphParts(noded, source, extra);
     if (parted.parts <= 1) {
       segments.length = 0;
       for (const s of noded) segments.push(s);
@@ -865,17 +968,17 @@ function reattachLoose(g, segments, weights, source, blocked) {
     const tree = new Set();
     rasterPoint(g, source.x, source.y, tree);
     for (const s of rootSegs) rasterSeg(g, s.a, s.b, tree);
+    for (const p of anchors || []) anchorCell(g, p, tree);
     const { find, pts } = componentMap(noded);
-    let sn = null, bd = Infinity;
-    for (const [k, p] of pts) {
-      const d = hypot(p[0] - source.x, p[1] - source.y);
-      if (d < bd) { bd = d; sn = k; }
-    }
-    if (!sn) return;
-    const root = find(sn);
+    // P51: the root is what graphParts keeps (it may reach parts through pinned ducts)
+    const kk0 = p => (+p[0]).toFixed(2) + "," + (+p[1]).toFixed(2);
+    const rootKeys = new Set();
+    for (const s of rootSegs) { rootKeys.add(kk0(s.a)); rootKeys.add(kk0(s.b)); }
+    if (!rootKeys.size) return;
+    const rootFinds = new Set([...pts.keys()].filter(k => rootKeys.has(k)).map(k => find(k)));
     const loose = new Map();
     for (const [k, p] of pts) {
-      if (find(k) === root) continue;
+      if (rootFinds.has(find(k))) continue;
       if (!loose.has(find(k))) loose.set(find(k), []);
       loose.get(find(k)).push(p);
     }
@@ -980,6 +1083,7 @@ function seedTrunk(g, input, tree, segments, treeSegs, srcFree, weights) {
     pts.push(q);
   }
   if (pts.length < 2) return;
+  const jumps = trunkThroughFixed(pts, fixedRuns(input));
   // Outside the rooms is never cheap for a trunk: that is how trunks ended up
   // running outside the building footprint.
   const outside = Math.max(weights.otherPerM, weights.roomPerM) * 6;
@@ -992,8 +1096,10 @@ function seedTrunk(g, input, tree, segments, treeSegs, srcFree, weights) {
     if (d < bd) { bd = d; bestI = i; }
   }
   linkToTree(g, pts[bestI][0], pts[bestI][1], tree, segments, treeSegs, srcFree, w);
-  for (let i = bestI; i < pts.length - 1; i++) linkPair(g, pts[i], pts[i + 1], tree, segments, treeSegs, srcFree, w);
-  for (let i = bestI; i > 0; i--) linkPair(g, pts[i], pts[i - 1], tree, segments, treeSegs, srcFree, w);
+  // P51: a stretch of the trunk that a pinned run already covers is not routed again (the pinned run is that piece)
+  const jump = (i, j) => jumps.has(Math.min(i, j));
+  for (let i = bestI; i < pts.length - 1; i++) { if (jump(i, i + 1)) { rasterPoint(g, pts[i + 1][0], pts[i + 1][1], tree); continue; } linkPair(g, pts[i], pts[i + 1], tree, segments, treeSegs, srcFree, w); }
+  for (let i = bestI; i > 0; i--) { if (jump(i, i - 1)) { rasterPoint(g, pts[i - 1][0], pts[i - 1][1], tree); continue; } linkPair(g, pts[i], pts[i - 1], tree, segments, treeSegs, srcFree, w); }
 }
 
 const SKIP_ROOM = /flur|\bgang\b|korridor|corridor|hallway|lobby|diele|foyer|halle|treppe|stair|lift|aufzug|schacht|shaft|\bkern\b|\bcore\b/i;
@@ -1353,6 +1459,19 @@ export function routeTree(input, weightOverride) {
   const combMode = !!(input.terminals && input.terminals.length);
   const combSegs = [];
   const trunkList = segments.slice(0, trunkSegs);
+  // P51: pinned runs are fixed existing pieces of this tree: linked once to the tree at the anchor nearest the
+  // source (unless they start at the source), then every end node is a place where new branches may connect.
+  const fixed = fixedRuns(input);
+  const fixedFail = [];
+  for (const comp of fixed.comps) {
+    let near = null, nd = Infinity;
+    for (const p of comp.anchors) { const d = Math.min(hypot(p[0] - srcFree.x, p[1] - srcFree.y), hypot(p[0] - source.x, p[1] - source.y)); if (d < nd) { nd = d; near = p; } }
+    let ok = nd < 0.6;
+    if (!ok && near && nearestFree(g, near[0], near[1], 0.4)) ok = linkToTree(g, near[0], near[1], tree, segments, treeSegs, srcFree, weights);
+    if (!ok) { fixedFail.push({ ids: comp.ids, x: near ? +near[0].toFixed(2) : null, y: near ? +near[1].toFixed(2) : null, why: "no free path from the shaft to the pinned run" }); comp.failed = true; continue; }
+    for (const p of comp.anchors) { anchorCell(g, p, tree); treeSegs.push({ a: p.slice(), b: p.slice(), pen: 0 }); }
+  }
+  const anchors = fixed.comps.filter(c => !c.failed).flatMap(c => c.anchors);
   if (combMode) {
     const groups = new Map();
     for (const t of targets) {
@@ -1464,14 +1583,19 @@ export function routeTree(input, weightOverride) {
   // trunk and every branch are one tree. Loose pieces are not returned.
   let clean = segments.filter(s => !segHitsBlocked(s.a, s.b, input.blocked));
   if (input.trunk && input.trunk.length >= 2) clean = clean.filter(s => !farOutside(s, input.rooms || []));
-  if (graphParts(clean, source).parts > 1) reattachLoose(g, clean, weights, source, input.blocked);
+  const fixedLive = fixed.segs.filter(s => !fixed.comps[s.comp].failed);
+  snapAnchors(clean, anchors);
+  if (graphParts(clean, source, fixedLive).parts > 1) reattachLoose(g, clean, weights, source, input.blocked, fixedLive, anchors);
   clean = weldGraph(clean);
+  snapAnchors(clean, anchors);
   // the room combs are noded already: welding them would snap spines onto stubs
   for (const s of combSegs) {
     if (segHitsBlocked(s.a, s.b, input.blocked)) continue;
     clean.push({ a: [+s.a[0].toFixed(3), +s.a[1].toFixed(3)], b: [+s.b[0].toFixed(3), +s.b[1].toFixed(3)], pen: 0 });
   }
-  const parted = graphParts(clean, source);
+  snapAnchors(clean, anchors);
+  clean = clean.filter(s => hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]) > 0.005);
+  const parted = graphParts(clean, source, fixedLive);
   clean = parted.keep;
   const kk = p => (+p[0]).toFixed(2) + "," + (+p[1]).toFixed(2);
   const onTree = new Set();
@@ -1489,16 +1613,31 @@ export function routeTree(input, weightOverride) {
   delete input.__why;
   // A trunk ends at its last branch: drop dead-end pieces that feed no
   // terminal (they ran into the other shaft's wing and doubled its trunk).
-  clean = pruneDeadEnds(clean, keptTerms, srcFree, source);
+  clean = pruneDeadEnds(clean, keptTerms.concat(anchors.map(p => ({ x: p[0], y: p[1] }))), srcFree, source);
   clean = orthoFix(clean, g, input);
   // P44: router-native side by side. Same-system doubled branches become one trunk with a tee, and runs on the
   // other system's plan line move sideways to the side-by-side spacing (jog at terminals / the source).
-  const fixedPts = keptTerms.map(t => [t.x, t.y]).concat([[source.x, source.y], [srcFree.x, srcFree.y]]);
+  const fixedPts = keptTerms.map(t => [t.x, t.y]).concat([[source.x, source.y], [srcFree.x, srcFree.y]], anchors.map(p => p.slice()));
   const sbs = { merged: mergeDoubled(clean, fixedPts), runs: 0, jogs: 0, left: 0 };
   if ((input.avoidSegs || []).length && input.sideBySide !== false) Object.assign(sbs, laneApart(clean, input.avoidSegs, { sepM: input.sepM || weights.sideBySideM || 0.5, fixedPts, rooms: input.rooms || [], laneSign: (input.lane && typeof input.lane === "object" ? +input.lane.sign : +input.lane) || 1 }));
   const linked = keptTerms.length > 0 && parted.srcDist < 2.5 && keptTerms.length >= Math.ceil(Math.max(terminals.length, 1) * 0.6);
+  // P51: with the pinned run the result must stay one tree: a new piece that closes a loop through it is dropped
+  let fixedLoops = 0;
+  if (fixedLive.length) {
+    const par = new Map(), fnd = k => { while (par.get(k) !== k) { par.set(k, par.get(par.get(k))); k = par.get(k); } return k; };
+    const key = p => (+p[0]).toFixed(2) + "," + (+p[1]).toFixed(2), add = k => { if (!par.has(k)) par.set(k, k); };
+    for (const s of fixedLive) { add(key(s.a)); add(key(s.b)); const x = fnd(key(s.a)), y = fnd(key(s.b)); if (x !== y) par.set(y, x); }
+    const kept = [];
+    for (const s of clean) { add(key(s.a)); add(key(s.b)); const x = fnd(key(s.a)), y = fnd(key(s.b)); if (x === y) { fixedLoops++; continue; } par.set(y, x); kept.push(s); }
+    if (fixedLoops) clean = pruneDeadEnds(kept, keptTerms.concat(anchors.map(p => ({ x: p[0], y: p[1] }))), srcFree, source);
+  }
+  // P51: never a piece on top of a pinned duct (the pinned run itself is not returned: it stays as it is)
+  let fixedOverlap = 0;
+  if (anchors.length) { snapAnchors(clean, anchors, 0.06); clean = clean.filter(s => hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]) > 0.005); }
+  if (fixed.segs.length) clean = clean.filter(s => { const hit = hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]) > 0.12 && fixed.segs.some(f => onSeg(s.a, f) && onSeg(s.b, f)); if (hit) fixedOverlap++; return !hit; });
   const metrics = metricsOf(clean, keptTerms, source, g, input.preferred);
   return {
+    fixed: fixed.comps.length ? { runs: fixed.comps.length, linked: fixed.comps.filter(c => !c.failed).length, anchors: anchors.length, fail: fixedFail, overlapDropped: fixedOverlap, loopsDropped: fixedLoops } : null,
     segments: clean.map(s => ({ a: [+s.a[0].toFixed(3), +s.a[1].toFixed(3)], b: [+s.b[0].toFixed(3), +s.b[1].toFixed(3)] })),
     tees,
     terminals: keptTerms,
@@ -1906,7 +2045,7 @@ export function routeVariants(input) {
   for (const d of input.drawnList || []) if (d && d.length >= 2) drawn.push(d);
   drawn.slice(0, 2).forEach((pts, i) => skeletons.push({ id: "drawn" + (i || ""), label: "Drawn main", pts, mode: "along" }));
   const central = centralSource(input);
-  if (central && corr) skeletons.push({ id: "central", label: "Central riser", pts: corridorPolyline({ ...input, source: central }) || corr, mode: "corridor", source: central });
+  if (central && corr && !(input.fixedSegs || []).length) skeletons.push({ id: "central", label: "Central riser", pts: corridorPolyline({ ...input, source: central }) || corr, mode: "corridor", source: central });
   if (input.lane) for (const sk of skeletons) if (!/^drawn/.test(sk.id)) sk.pts = laneShift(sk.pts, typeof input.lane === "object" ? input.lane : +input.lane, input.rooms || []);
   const made = [];
   const soft = [];

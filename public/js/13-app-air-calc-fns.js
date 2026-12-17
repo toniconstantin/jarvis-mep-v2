@@ -302,7 +302,10 @@ function sizeSection(Q,opt){
   opt=opt||{};
   var rm=0;
   try{rm=roundMaxOf(opt)}catch(e){rm=315}
-  var key=[Math.round(+Q||0),rm,opt.flat?1:0,opt.branch?1:0,opt.duty||"",opt._duty||"",opt.shape||"",opt.aspect||"",opt.vmax||"",opt.rmax||"",opt.maxW||"",opt.step||"",opt.k!=null?opt.k:"",opt.lockD||opt.dMm||0,opt.lockW||opt.wMm||0,opt.lockH||opt.hMm||0,opt.maxH||0].join("|");
+  // P51: the effective limits (project vmax / rmax cap the duty velocity) are part of the key: lowering the
+  // project max velocity used to return the cached old section, so no free duct changed size
+  var LL=sizeLimits(opt);
+  var key=[LL.vmax,LL.rmax,LL.step,LL.maxW,LL.k,Math.round(+Q||0),rm,opt.flat?1:0,opt.branch?1:0,opt.duty||"",opt._duty||"",opt.shape||"",opt.aspect||"",opt.vmax||"",opt.rmax||"",opt.maxW||"",opt.step||"",opt.k!=null?opt.k:"",opt.lockD||opt.dMm||0,opt.lockW||opt.wMm||0,opt.lockH||opt.hMm||0,opt.maxH||0].join("|");
   var cache=sizeSection._c||(sizeSection._c=new Map());
   if(cache.has(key)){
     var hit=cache.get(key);
